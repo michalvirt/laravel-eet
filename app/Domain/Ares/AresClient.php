@@ -89,8 +89,9 @@ final class AresClient
 
     private function recordFailure(): void
     {
-        $count = (int) Cache::increment('ares:failures');
-        Cache::put('ares:failures', $count, now()->addMinute());
+        Cache::add('ares:failures', 0, now()->addMinute());
+        $count = Cache::increment('ares:failures');
+        Cache::touch('ares:failures', now()->addMinute());
         if ($count >= 3) {
             Cache::put($this->circuitKey(), 'open', now()->addMinute());
         }

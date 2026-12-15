@@ -1,0 +1,44 @@
+import { Button, Stack, TextField } from '@mui/material';
+import { emptyLine, type Line } from './fields';
+
+export default function LineEditor({
+    lines,
+    onChange,
+}: {
+    lines: Line[];
+    onChange: (lines: Line[]) => void;
+}) {
+    function update(index: number, field: keyof Line, value: string) {
+        onChange(lines.map((line, position) => (position === index ? { ...line, [field]: value } : line)));
+    }
+    return (
+        <>
+            {lines.map((line, index) => (
+                <Stack key={index} direction="row" spacing={1}>
+                    <TextField
+                        label="Položka"
+                        value={line.name}
+                        onChange={(event) => update(index, 'name', event.target.value)}
+                    />
+                    <TextField
+                        label="Mn."
+                        slotProps={{ htmlInput: { inputMode: 'decimal' } }}
+                        value={line.quantity}
+                        onChange={(event) => update(index, 'quantity', event.target.value)}
+                        sx={{ width: 90 }}
+                    />
+                    <TextField
+                        label="Kč"
+                        slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+                        value={line.unit_price}
+                        onChange={(event) => update(index, 'unit_price', event.target.value)}
+                        sx={{ width: 110 }}
+                    />
+                </Stack>
+            ))}
+            <Button type="button" onClick={() => onChange([...lines, emptyLine()])}>
+                Přidat položku
+            </Button>
+        </>
+    );
+}

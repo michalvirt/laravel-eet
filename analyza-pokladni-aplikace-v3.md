@@ -1,5 +1,7 @@
 # Detailní analýza webové aplikace pro vystavování pokladních dokladů, EET 2.0 a export do Money S3
 
+> Historický návrh, nikoli návod k nasazení. Rozhodnutí použít Redis a Horizon bylo nahrazeno databázovými frontami, cache, zámky a relacemi. Aktuální popis najdete v [příručce backendu](docs/cs/backend.md).
+
 > **Verze 3 (stav ke 14. 12. 2026).** Revize verze 2: opravy proti veřejným zdrojům, doplněné provozní a bezpečnostní kapitoly (10–13) a upravená roadmapa (kap. 14). Číslování kapitol 1–9 zůstává; stávající rozhodnutí jsou zachována, pokud není u změny výslovně uvedeno jinak. Přehled změn, seznam neověřeného a otevřené otázky jsou v souboru `analyza-pokladni-aplikace-zmeny.md`.
 >
 > **Značky:** **[ověřeno]** = ověřeno v oficiálním nebo primárním zdroji (zdroj je uveden v závorce nebo v souboru změn); **[neověřeno]** = zdroj se nepodařilo dohledat nebo je sporný, nutno ověřit před implementací; **[OQ-n]** = otevřená otázka pro autora (viz soubor změn), odpověď mění návrh. Nic z tohoto dokumentu není právní poradenství; právní výklad (DPH, EET, GDPR) před ostrým provozem potvrdí daňový poradce nebo právník.

@@ -7,10 +7,26 @@ export default function ConfirmPassword() {
 
     return (
         <Layout>
-            <Typography variant="h5" sx={{ mb: 2 }}>Potvrďte heslo</Typography>
-            <Stack component="form" spacing={2} onSubmit={(event) => { event.preventDefault(); form.post('/user/confirm-password'); }}>
-                <TextField type="password" label="Heslo" value={form.data.password} onChange={(event) => form.setData('password', event.target.value)} />
-                <Button type="submit" variant="contained">Pokračovat</Button>
+            <Typography variant="h5" sx={{ mb: 2 }}>
+                Potvrďte heslo
+            </Typography>
+            <Stack
+                component="form"
+                spacing={2}
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    form.post('/user/confirm-password');
+                }}
+            >
+                <TextField
+                    type="password"
+                    label="Heslo"
+                    value={form.data.password}
+                    onChange={(event) => form.setData('password', event.target.value)}
+                />
+                <Button type="submit" variant="contained">
+                    Pokračovat
+                </Button>
             </Stack>
         </Layout>
     );

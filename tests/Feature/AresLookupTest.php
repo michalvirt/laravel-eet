@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Domain\Ares\AresClient;
 use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\User;
@@ -15,6 +16,22 @@ use Tests\TestCase;
 class AresLookupTest extends TestCase
 {
     use BuildsCompany, RefreshDatabase;
+
+    public function test_database_cache_pauses_ares_requests_after_three_failures(): void
+    {
+        config(['cache.default' => 'database']);
+        Http::fake(['ares.gov.cz/*' => Http::response([], 503)]);
+        $client = app(AresClient::class);
+
+        for ($i = 0; $i < 4; $i++) {
+            $this->assertSame('unavailable', $client->lookup('27074358')->outcome);
+        }
+        Http::assertSentCount(3);
+
+        $this->travel(61)->seconds();
+        $this->assertSame('unavailable', $client->lookup('27074358')->outcome);
+        Http::assertSentCount(4);
+    }
 
     public function test_natural_person_is_prefilled_without_logging_the_birth_number(): void
     {

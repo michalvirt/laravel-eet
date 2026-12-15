@@ -1,7 +1,7 @@
 import { createInertiaApp } from '@inertiajs/react';
 import { createTheme, CssBaseline, ThemeProvider } from '@mui/material';
 import { createRoot } from 'react-dom/client';
-import type { ReactNode } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import Notices from './Notices';
 
 const theme = createTheme({
@@ -14,16 +14,16 @@ const theme = createTheme({
 });
 
 const nonce = document.querySelector('meta[name="csp-nonce"]')?.getAttribute('content') ?? undefined;
+type PageModule = { default: ComponentType & { layout?: (page: ReactNode) => ReactNode } };
+const pages = import.meta.glob<PageModule>('./Pages/**/*.tsx');
 
 createInertiaApp({
     nonce,
-    resolve: (name) => {
-        const pages = import.meta.glob('./Pages/**/*.tsx', { eager: true });
-        const page = pages[`./Pages/${name}.tsx`] as {
-            default: React.ComponentType & { layout?: (page: ReactNode) => ReactNode };
-        };
-        page.default.layout ??= (pageNode) => <Notices>{pageNode}</Notices>;
-
+    resolve: async (name) => {
+        const load = pages[`./Pages/${name}.tsx`];
+        if (!load) throw new Error(`Unknown Inertia page: ${name}`);
+        const { default: page } = await load();
+        page.layout ??= (pageNode) => <Notices>{pageNode}</Notices>;
         return page;
     },
     setup({ el, App, props }) {

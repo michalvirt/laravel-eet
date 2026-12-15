@@ -3,6 +3,12 @@
 .env
 .env.backup
 .env.production
+.env.runtime
+/test-results
+/playwright-report
+# Boost regenerates package skill directories. Keep links to authored .ai/skills.
+/.github/skills/*/
+/.claude/skills/*/
 .phpactor.json
 .phpunit.result.cache
 /.codex

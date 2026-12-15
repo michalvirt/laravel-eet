@@ -80,6 +80,27 @@ class DocumentFlowTest extends TestCase
         ]);
     }
 
+    public function test_confirmed_contact_payment_reaches_eet_via_the_database_worker(): void
+    {
+        config(['queue.default' => 'database', 'session.driver' => 'database', 'cache.default' => 'database']);
+        ['user' => $user, 'company' => $company, 'device' => $device] = $this->buildCompany();
+        $document = app(CreateDocumentAction::class)->execute($company, $user, $this->payload($device->id, 'bank_transfer'));
+
+        $this->actingAs($user)->withSession($this->companySession($company->id))
+            ->post("/documents/{$document->id}/confirm-payment")->assertRedirect();
+
+        $this->assertDatabaseHas('sessions', ['user_id' => $user->id]);
+        $this->assertDatabaseHas('jobs', ['queue' => 'eet']);
+        $this->assertSame('pending_retry', $document->submission->fresh()->status);
+        $this->artisan('queue:work', ['connection' => 'database', '--queue' => 'eet,mail,exports,default', '--once' => true])
+            ->assertSuccessful();
+
+        $this->assertSame('sent', $document->submission->fresh()->status);
+        $this->assertCount(1, app(FakeEetTransport::class)->sent);
+        $this->assertDatabaseCount('jobs', 0);
+        $this->assertDatabaseCount('failed_jobs', 0);
+    }
+
     public function test_manual_send_flushes_pending_receipts_and_leaves_unconfirmed_payments(): void
     {
         ['user' => $user, 'company' => $company, 'device' => $device] = $this->buildCompany();

@@ -6,17 +6,15 @@ namespace Tests\Unit;
 
 use App\Domain\Certificates\Pkcs12Inspector;
 use RuntimeException;
+use Symfony\Component\Process\ExecutableFinder;
+use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
 class Pkcs12InspectorTest extends TestCase
 {
     public function test_reads_a_legacy_pkcs12_that_php_openssl_rejects(): void
     {
-        $openssl = $this->openssl4();
-        if ($openssl === null) {
-            $this->markTestSkipped('OpenSSL 3/4 není k dispozici.');
-        }
-
+        $openssl = $this->openssl();
         config(['eet.openssl_binary' => $openssl]);
         $pkcs12 = $this->legacyPkcs12($openssl);
 
@@ -31,11 +29,7 @@ class Pkcs12InspectorTest extends TestCase
 
     public function test_wrong_password_is_reported_without_a_stack_trace(): void
     {
-        $openssl = $this->openssl4();
-        if ($openssl === null) {
-            $this->markTestSkipped('OpenSSL 3/4 není k dispozici.');
-        }
-
+        $openssl = $this->openssl();
         config(['eet.openssl_binary' => $openssl]);
 
         $this->expectException(RuntimeException::class);
@@ -44,7 +38,7 @@ class Pkcs12InspectorTest extends TestCase
         (new Pkcs12Inspector)->inspect($this->legacyPkcs12($openssl), 'spatne-heslo');
     }
 
-    private function openssl4(): ?string
+    private function openssl(): string
     {
         foreach ([
             '/opt/homebrew/opt/openssl@4/bin/openssl',
@@ -56,7 +50,7 @@ class Pkcs12InspectorTest extends TestCase
             }
         }
 
-        return null;
+        return (new ExecutableFinder)->find('openssl') ?? $this->fail('OpenSSL with legacy PKCS#12 support is required.');
     }
 
     private function legacyPkcs12(string $openssl): string
@@ -67,27 +61,20 @@ class Pkcs12InspectorTest extends TestCase
         $cert = $directory.'/cert.pem';
         $out = $directory.'/cert.p12';
 
-        $this->mustRun([$openssl, 'req', '-x509', '-newkey', 'rsa:2048', '-keyout', $key, '-out', $cert, '-days', '2', '-nodes', '-subj', '/CN=CZ27074358']);
-        $this->mustRun([$openssl, 'pkcs12', '-export', '-inkey', $key, '-in', $cert, '-out', $out, '-passout', 'pass:secret', '-legacy']);
-        $binary = file_get_contents($out);
-        array_map('unlink', [$key, $cert, $out]);
-        rmdir($directory);
+        try {
+            (new Process([$openssl, 'req', '-x509', '-newkey', 'rsa:2048', '-keyout', $key, '-out', $cert, '-days', '2', '-nodes', '-subj', '/CN=CZ27074358']))->mustRun();
+            (new Process([$openssl, 'pkcs12', '-export', '-inkey', $key, '-in', $cert, '-out', $out, '-passout', 'pass:secret', '-legacy']))->mustRun();
+            $binary = file_get_contents($out);
+            $this->assertIsString($binary);
 
-        return $binary === false ? '' : $binary;
-    }
-
-    /**
-     * @param  list<string>  $command
-     */
-    private function mustRun(array $command): void
-    {
-        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-        if (! is_resource($process)) {
-            $this->fail('OpenSSL se nespustil.');
+            return $binary;
+        } finally {
+            foreach ([$key, $cert, $out] as $path) {
+                if (is_file($path)) {
+                    unlink($path);
+                }
+            }
+            rmdir($directory);
         }
-        fclose($pipes[1]);
-        fclose($pipes[2]);
-        $code = proc_close($process);
-        $this->assertSame(0, $code);
     }
 }
