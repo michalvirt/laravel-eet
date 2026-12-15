@@ -70,9 +70,9 @@ Mimo v1 a v UI nezadatelné: platba kartou, smíšená platba, zálohy, reverse 
 - Laravel 13, PHP 8.5, `declare(strict_types=1)`, Inertia 3, React 19, TypeScript, MUI 9, Vite.
 - Fortify, Argon2id, povinné TOTP pro `owner`. Heslo minimálně 12 znaků a kontrola proti uniklým heslům.
 - MariaDB 11.8 (`DB_CONNECTION=mariadb`, nativní UUID), SQLite pro běžné testy, MariaDB v CI pro souběh. UUIDv7 přes `HasUuids`. Částky `decimal`, výpočty `brick/money` `~0.15.0`, bez `float`. Čas v DB v UTC, `dat_trzby` s offsetem `Europe/Prague`.
-- Docker Compose na pojmenovaných svazcích. Z internetu jen Nginx Proxy Manager (TLS). Služby: `app` (HTTP + PHP, jediná spouští `migrate --force --isolated`), `horizon`, `scheduler`, `mariadb`, jedna Redis s `noeviction`. Fronty `eet`, `mail`, `exports`.
+- Docker Compose na pojmenovaných svazcích. Z internetu jen Nginx Proxy Manager (TLS). Služby: jednorázová `migrate`, `app` (HTTP + PHP), `worker`, `scheduler`, `mariadb`. Worker čte fronty `eet`, `mail`, `exports`, `default` z tabulky `jobs`. Cache a zámky využívají tabulky `cache` a `cache_locks`.
 - Entrypoint `app`: prostředí → `config:cache` → čekání na DB → migrace → teprve potom HTTP. Selhání migrace proces nespustí.
-- `TrustProxies` jen na subnet NPM, `trustHosts` na produkční doménu. Session v Redisu, cookie `Secure`, `HttpOnly`, `SameSite=Lax`.
+- `TrustProxies` jen na subnet NPM, `trustHosts` na produkční doménu. Relace v tabulce `sessions`, cookie `Secure`, `HttpOnly`, `SameSite=Lax`.
 
 ## Architektura
 
@@ -81,23 +81,19 @@ flowchart LR
   browser[iPhone_iPad]
   npm[NginxProxyManager]
   app[app_HTTP]
-  horizon[horizon]
+  worker[worker]
   scheduler[scheduler]
   db[(MariaDB)]
-  redis[(Redis)]
   fs[EET_SOAP]
   ares[ARES]
   smtp[SMTP]
 
   browser -->|HTTPS| npm -->|HTTP| app
   app --> db
-  app --> redis
-  horizon --> redis
-  horizon --> db
-  horizon --> fs
-  horizon --> smtp
+  worker --> db
+  worker --> fs
+  worker --> smtp
   scheduler --> db
-  scheduler --> redis
   app --> ares
 ```
 
@@ -178,7 +174,7 @@ Autor, ne aplikace. Běží paralelně s fází 1.
 ## Fáze 1 — kostra, autentizace a firmy
 
 - [ ] `laravel new` do tohoto adresáře; analýza a tento plán zůstanou
-- [ ] Docker Compose: `app`, `horizon`, `scheduler`, MariaDB 11.8, Redis; entrypoint s izolovanou migrací a healthcheck
+- [ ] Docker Compose: jednorázová `migrate`, `app`, `worker`, `scheduler`, MariaDB 11.8; aplikace se spouští až po úspěšné migraci
 - [ ] `TrustProxies`, `trustHosts`, session, bezpečnostní hlavičky, CSP (`connect-src 'self'`), nonce pro Vite a Emotion
 - [ ] Fortify a obrazovky MUI: přihlášení, obnova hesla, povinné 2FA vlastníka, záložní kódy
 - [ ] Middleware session: cashier 15 min nečinnost a strop 12 h, owner 60 min, obnova ID session po přihlášení a přepnutí firmy, bez `remember` na pokladně
@@ -264,7 +260,7 @@ Nejdřív čisté třídy a testy, potom persistence a UI.
 - [ ] Golden file a validace proti XSD Money, zkušební import v agendě napojené na Playground: Money doklad do EET neodešle
 - [ ] Retence: `customer_email` po 90 dnech, audit 24 měsíců, materiál certifikátu po `expires_at + 30 dní`
 - [ ] Automatická obnova certifikátu přes REST CA EET (do 366 dní, do té doby ruční výměna v DIS+)
-- [ ] Dvě Redis instance, profil `monitoring` (Prometheus, Alertmanager, Grafana, Loki)
+- [ ] Profil `monitoring` (Prometheus, Alertmanager, Grafana, Loki)
 - [ ] Výkonové a chaos testy, DR cvičení
 
 ## Testy, které blokují vydání

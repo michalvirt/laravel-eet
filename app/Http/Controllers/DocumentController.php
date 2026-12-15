@@ -9,8 +9,10 @@ use App\Actions\Documents\CreateDocumentAction;
 use App\Actions\Documents\PresentPaymentQrAction;
 use App\Actions\Documents\StornoDocumentAction;
 use App\Domain\Eet\Eet2SubmissionService;
+use App\Domain\Payments\PaymentMethod;
 use App\Domain\Pdf\DocumentPdfRenderer;
 use App\Domain\Vat\VatCalculator;
+use App\Http\Requests\DocumentLineRules;
 use App\Jobs\SendDocumentEmailJob;
 use App\Models\AuditLog;
 use App\Models\Company;
@@ -204,14 +206,7 @@ class DocumentController extends Controller
             ]);
         }
 
-        $data = validator(['lines' => $lines], [
-            'lines' => ['required', 'array', 'min:1'],
-            'lines.*.name' => ['required', 'string', 'max:255'],
-            'lines.*.quantity' => ['required', 'numeric'],
-            'lines.*.unit' => ['nullable', 'string', 'max:16'],
-            'lines.*.unit_price' => ['required', 'numeric'],
-            'lines.*.vat_rate' => ['required', 'numeric'],
-        ])->validate();
+        $data = validator(['lines' => $lines], DocumentLineRules::RULES)->validate();
         $company = Company::query()->findOrFail(app(CompanyContext::class)->id());
 
         try {
@@ -340,7 +335,7 @@ class DocumentController extends Controller
     {
         return $request->validate([
             'idempotency_key' => ['required', 'uuid'],
-            'payment_method' => ['required', Rule::in(['cash', 'bank_transfer'])],
+            'payment_method' => ['required', Rule::in(PaymentMethod::cases())],
             'is_contact_payment' => ['boolean'],
             'eet_device_id' => ['nullable', 'uuid'],
             'customer_name' => ['nullable', 'string', 'max:255'],
@@ -348,12 +343,7 @@ class DocumentController extends Controller
             'customer_dic' => ['nullable', 'string', 'max:20'],
             'customer_ico' => ['nullable', 'string', 'max:8'],
             'customer_email' => ['nullable', 'email', 'max:255'],
-            'lines' => ['required', 'array', 'min:1'],
-            'lines.*.name' => ['required', 'string', 'max:255'],
-            'lines.*.quantity' => ['required', 'numeric'],
-            'lines.*.unit' => ['nullable', 'string', 'max:16'],
-            'lines.*.unit_price' => ['required', 'numeric'],
-            'lines.*.vat_rate' => ['required', 'numeric'],
+            ...DocumentLineRules::RULES,
         ]);
     }
 }

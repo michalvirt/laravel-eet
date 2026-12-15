@@ -3,6 +3,7 @@ import { Button, List, ListItem, ListItemButton, ListItemText, Typography } from
 import { useState } from 'react';
 import Layout from '../../Layout';
 import { useNotices } from '../../Notices';
+import { eetStatusLabel, paymentLabel } from '../../features/documents/labels';
 
 type Row = {
     id: string;
@@ -13,13 +14,16 @@ type Row = {
     issued_at: string;
 };
 
-export default function Index({ documents, unconfirmed, eet }: {
+export default function Index({
+    documents,
+    unconfirmed,
+    eet,
+}: {
     documents: { data: Row[] };
     unconfirmed: number;
     eet: { endpoint: string; pending: number };
 }) {
     const notices = useNotices();
-    const [sending, setSending] = useState(false);
     const [sendingId, setSendingId] = useState<string | null>(null);
 
     async function sendOne(document: Row) {
@@ -38,33 +42,28 @@ export default function Index({ documents, unconfirmed, eet }: {
     return (
         <Layout>
             <Typography variant="h5">Dnešní doklady</Typography>
-            {/* <Typography variant="body2" sx={{ my: 1 }}>Adresa odeslání je v souboru .env jako EET_ENDPOINT: {eet.endpoint}</Typography> */}
-            {/* <Button variant="contained" disabled={sending} sx={{ mb: 1 }} onClick={async () => {
-                const accepted = await notices.confirm({
-                    title: 'Odeslat doklady',
-                    message: `Odeslat neodeslané doklady (${eet.pending}) na ${eet.endpoint}?`,
-                    confirmLabel: 'Odeslat',
-                });
-                if (!accepted) {
-                    return;
-                }
-                setSending(true);
-                router.post('/documents/send-pending', {}, { onFinish: () => setSending(false) });
-            }}>Odeslat neodeslané ({eet.pending})</Button> */}
             {unconfirmed > 0 && <Typography>Nepotvrzené QR platby starší než den: {unconfirmed}</Typography>}
             <List>
                 {documents.data.map((document) => (
                     <ListItem
                         key={document.id}
                         disablePadding
-                        secondaryAction={document.eet_status === 'sent' || document.eet_status === 'not_applicable' ? undefined : (
-                            <Button disabled={sendingId === document.id} onClick={() => sendOne(document)}>Odeslat</Button>
-                        )}
+                        secondaryAction={
+                            document.eet_status === 'sent' ||
+                            document.eet_status === 'not_applicable' ? undefined : (
+                                <Button
+                                    disabled={sendingId === document.id}
+                                    onClick={() => sendOne(document)}
+                                >
+                                    Odeslat
+                                </Button>
+                            )
+                        }
                     >
                         <ListItemButton onClick={() => router.visit(`/documents/${document.id}`)}>
                             <ListItemText
                                 primary={`${document.document_number} · ${document.amount_due} Kč`}
-                                secondary={`${document.issued_at} · ${document.payment_method} · EET ${document.eet_status ?? '—'}`}
+                                secondary={`${document.issued_at} · ${paymentLabel(document.payment_method)} · EET ${eetStatusLabel(document.eet_status)}`}
                             />
                         </ListItemButton>
                     </ListItem>

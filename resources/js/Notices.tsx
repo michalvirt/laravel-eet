@@ -86,10 +86,14 @@ export default function Notices({ children }: PropsWithChildren) {
             <Dialog open={errorText !== null} onClose={() => setErrorText(null)}>
                 <DialogTitle>Chyba</DialogTitle>
                 <DialogContent>
-                    <Alert severity="error" sx={{ whiteSpace: 'pre-line' }}>{errorText}</Alert>
+                    <Alert severity="error" sx={{ whiteSpace: 'pre-line' }}>
+                        {errorText}
+                    </Alert>
                 </DialogContent>
                 <DialogActions>
-                    <Button onClick={() => setErrorText(null)} variant="contained">Zavřít</Button>
+                    <Button onClick={() => setErrorText(null)} variant="contained">
+                        Zavřít
+                    </Button>
                 </DialogActions>
             </Dialog>
             <Dialog open={confirmRequest !== null} onClose={() => closeConfirm(false)}>
@@ -97,11 +101,20 @@ export default function Notices({ children }: PropsWithChildren) {
                 <DialogContent>{confirmRequest?.message}</DialogContent>
                 <DialogActions>
                     <Button onClick={() => closeConfirm(false)}>Zrušit</Button>
-                    <Button onClick={() => closeConfirm(true)} variant="contained">{confirmRequest?.confirmLabel}</Button>
+                    <Button onClick={() => closeConfirm(true)} variant="contained">
+                        {confirmRequest?.confirmLabel}
+                    </Button>
                 </DialogActions>
             </Dialog>
-            <Snackbar open={successText !== null} autoHideDuration={4000} onClose={() => setSuccessText(null)} anchorOrigin={{ vertical: 'top', horizontal: 'center' }}>
-                <Alert severity="success" onClose={() => setSuccessText(null)}>{successText}</Alert>
+            <Snackbar
+                open={successText !== null}
+                autoHideDuration={4000}
+                onClose={() => setSuccessText(null)}
+                anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+            >
+                <Alert severity="success" onClose={() => setSuccessText(null)}>
+                    {successText}
+                </Alert>
             </Snackbar>
         </NoticesContext.Provider>
     );

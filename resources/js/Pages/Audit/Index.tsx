@@ -6,7 +6,9 @@ type Log = { id: string; event: string; created_at: string; process: string | nu
 export default function Index({ logs }: { logs: { data: Log[] } }) {
     return (
         <Layout>
-            <Typography variant="h5" sx={{ mb: 2 }}>Audit</Typography>
+            <Typography variant="h5" sx={{ mb: 2 }}>
+                Audit
+            </Typography>
             {logs.data.map((log) => (
                 <Typography key={log.id} sx={{ mb: 1 }}>
                     {log.created_at} · {log.event}

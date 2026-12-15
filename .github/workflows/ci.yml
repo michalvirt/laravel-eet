@@ -18,3 +18,26 @@ jobs:
       - run: vendor/bin/pint --test
       - run: php artisan test
       - run: composer audit
+
+  frontend-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:unit
+      - run: npm run build
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.5"
+          extensions: soap, bcmath, gd, pdo_sqlite, zip
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - run: npx --no-install playwright install --with-deps chromium webkit
+      - run: npm run test:e2e

@@ -7,10 +7,26 @@ export default function ForgotPassword() {
 
     return (
         <Layout>
-            <Typography variant="h5" sx={{ mb: 2 }}>Obnova hesla</Typography>
-            <Stack component="form" spacing={2} onSubmit={(event) => { event.preventDefault(); form.post('/forgot-password'); }}>
-                <TextField label="E-mail" type="email" value={form.data.email} onChange={(event) => form.setData('email', event.target.value)} />
-                <Button type="submit" variant="contained">Poslat odkaz</Button>
+            <Typography variant="h5" sx={{ mb: 2 }}>
+                Obnova hesla
+            </Typography>
+            <Stack
+                component="form"
+                spacing={2}
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    form.post('/forgot-password');
+                }}
+            >
+                <TextField
+                    label="E-mail"
+                    type="email"
+                    value={form.data.email}
+                    onChange={(event) => form.setData('email', event.target.value)}
+                />
+                <Button type="submit" variant="contained">
+                    Poslat odkaz
+                </Button>
             </Stack>
         </Layout>
     );

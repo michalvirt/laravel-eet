@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Actions\Documents\CreateDocumentAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\BuildsCompany;
 use Tests\TestCase;
 
@@ -96,6 +97,29 @@ class AccessTest extends TestCase
             ->withSession($this->companySession($built['company']->id))
             ->get('/documents')
             ->assertOk();
+    }
+
+    #[TestWith(['cashier', 901, 901, true])]
+    #[TestWith(['cashier', 0, 43201, true])]
+    #[TestWith(['owner', 3601, 3601, true])]
+    #[TestWith(['owner', 3600, 43201, false])]
+    public function test_limits_follow_the_active_company_role(string $role, int $idleSeconds, int $ageSeconds, bool $expired): void
+    {
+        $this->freezeTime();
+        $built = $this->buildCompany(role: $role);
+        $response = $this->actingAs($built['user'])->withSession([
+            'active_company_id' => $built['company']->id,
+            'last_activity_at' => now()->timestamp - $idleSeconds,
+            'login_at' => now()->timestamp - $ageSeconds,
+        ])->get('/documents');
+
+        if ($expired) {
+            $response->assertRedirect(route('login'));
+            $this->assertGuest();
+        } else {
+            $response->assertOk();
+            $this->assertAuthenticatedAs($built['user']);
+        }
     }
 
     /**
