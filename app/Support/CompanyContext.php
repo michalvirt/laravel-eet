@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Domain\Identity\CompanyRole;
+
 final class CompanyContext
 {
     public ?string $companyId = null;
@@ -21,9 +23,9 @@ final class CompanyContext
         return $this->companyId;
     }
 
-    public function isOwner(): bool
+    public function isAdmin(): bool
     {
-        return $this->role === 'owner';
+        return $this->role === CompanyRole::Admin->value;
     }
 
     public function clear(): void

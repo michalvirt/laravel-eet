@@ -22,7 +22,9 @@ class SecurityHeaders
         $this->addNonceToScripts($response);
         $response->headers->set('X-Frame-Options', 'DENY');
         $response->headers->set('X-Content-Type-Options', 'nosniff');
-        $response->headers->set('Referrer-Policy', 'no-referrer');
+        // Own pages need the referrer: Inertia visits are XHR, so without it "back"
+        // would lead to the last full page load. Nothing is sent to other origins.
+        $response->headers->set('Referrer-Policy', 'same-origin');
         $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), bluetooth=()');
         $response->headers->set('Content-Security-Policy', $this->contentSecurityPolicy());
 

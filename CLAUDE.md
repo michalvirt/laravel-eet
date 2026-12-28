@@ -3,7 +3,7 @@
 
 # Working on this cash register
 
-- Use the committed lockfiles. Deployment and CI target PHP 8.5; Laravel 13 serves Inertia 3 pages built with React 19 and MUI. Do not select APIs solely because the development machine has a newer PHP version.
+- Use the committed lockfiles. Deployment and CI target PHP 8.6; Laravel 13 serves Inertia 3 pages built with React 19 and MUI. Do not select APIs solely because the development machine has a newer PHP version.
 - Use English for identifiers, Czech for UI labels, validation and notices. Maintain both `docs/cs` and `docs/en` for changes to a documented contract. Distinguish as-built behavior from the historical analysis.
 - Check the route group, tenant binding and policy before changing an endpoint. Company context comes from an authenticated membership, not a request-supplied company ID. A hidden button does not authorize an action.
 - Preserve exact whole-CZK gross amounts, VAT by rate, document idempotency per company, and the difference between displaying a QR and confirming payment. Do not move fiscal calculations into React.
@@ -145,6 +145,22 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 - When creating models for tests, use the factories for the models. Check if the factory has custom states that can be used before manually setting up the model.
 - Faker: Use methods such as `$this->faker->word()` or `fake()->randomDigit()`. Follow existing conventions whether to use `$this->faker` or `fake()`.
 - When creating tests, make use of `php artisan make:test [options] {name}` to create a feature test, and pass `--unit` to create a unit test. Most tests should be feature tests.
+
+=== laravel/v13 rules ===
+
+# Laravel 13
+
+- This project uses the streamlined Laravel 11+ structure: register middleware, exceptions, and routing in `bootstrap/app.php` and service providers in `bootstrap/providers.php`. There is no `app/Http/Kernel.php` or `app/Console/Kernel.php`, and commands in `app/Console/Commands/` auto-register.
+
+## Database
+
+- When modifying a column, the migration must include all of the attributes that were previously defined on the column. Otherwise, they will be dropped and lost.
+
+- Laravel allows limiting eagerly loaded records natively, without external packages: `$query->latest()->limit(10);`.
+
+### Models
+
+- Casts can and likely should be set in a `casts()` method on a model rather than the `$casts` property. Follow existing conventions from other models.
 
 === pint/core rules ===
 

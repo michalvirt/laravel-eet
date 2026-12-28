@@ -39,6 +39,24 @@ class PdfArchiveTest extends TestCase
         $this->assertTrue(Storage::disk('local')->exists($path));
     }
 
+    public function test_transfer_receipt_presented_for_payment_carries_a_qr_image(): void
+    {
+        $built = $this->buildCompany(eet: false);
+        $document = app(CreateDocumentAction::class)->execute($built['company'], $built['user'], [
+            'idempotency_key' => 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+            'payment_method' => 'bank_transfer',
+            'lines' => [['name' => 'Káva', 'quantity' => '1', 'unit' => 'ks', 'unit_price' => '80', 'vat_rate' => '21']],
+        ]);
+        $renderer = app(DocumentPdfRenderer::class);
+
+        $plain = $renderer->render($document, false);
+        $presented = $renderer->render($document, true);
+
+        $this->assertStringNotContainsString('/Subtype /Image', $plain);
+        $this->assertStringContainsString('/Subtype /Image', $presented);
+        $this->assertSame(1, preg_match_all('~/Type /Page\b~', $presented));
+    }
+
     private function document(): Document
     {
         $built = $this->buildCompany(eet: false);

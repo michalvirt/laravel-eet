@@ -45,9 +45,9 @@ class CompanySettingsTest extends TestCase
 
         $this->assertTrue(DocumentSeries::query()->where('prefix', 'RU'.$year)->exists());
 
-        $cashier = $this->buildCompany(role: 'cashier', ico: '00177041');
+        $cashier = $this->buildCompany(role: 'user', ico: '00177041');
         $this->actingAs($cashier['user'])
-            ->withSession($this->companySession($cashier['company']->id, 'cashier'))
+            ->withSession($this->companySession($cashier['company']->id, 'user'))
             ->get('/settings/series')
             ->assertForbidden();
     }
@@ -55,7 +55,7 @@ class CompanySettingsTest extends TestCase
     /**
      * @return array<string, mixed>
      */
-    private function companySession(string $companyId, string $role = 'owner'): array
+    private function companySession(string $companyId, string $role = 'admin'): array
     {
         return [
             'active_company_id' => $companyId,

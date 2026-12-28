@@ -1,7 +1,7 @@
 import { expect, login, startReceipt, test } from './fixtures';
 
 test('navigace, příprava PDF a předání dokladu k tisku', async ({ page, context, browserName, app }) => {
-    await login(page, app, 'cashier');
+    await login(page, app, 'user');
     const today = page.getByRole('link', { name: 'Dnes' });
     await expect(today).toBeInViewport();
     await expect(page.getByRole('link', { name: 'Vystavit' })).toBeInViewport();
@@ -58,6 +58,6 @@ test('navigace, příprava PDF a předání dokladu k tisku', async ({ page, con
 
     await today.click();
     await expect(page.getByRole('heading', { name: 'Dnešní doklady' })).toBeVisible();
-    await expect(page.getByText(`${name} · 45.00 Kč`)).toBeVisible();
+    await expect(page.getByLabel(name, { exact: true })).toContainText('45,00');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

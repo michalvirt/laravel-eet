@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Domain\Identity\CompanyRole;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -18,9 +19,9 @@ class EnforceSessionLimits
         $last = (int) $request->session()->get('last_activity_at', now()->timestamp);
         $request->session()->put('login_at', $loginAt);
 
-        $idleLimit = $role === 'cashier' ? 15 : 60;
+        $idleLimit = $role === CompanyRole::User->value ? 15 : 60;
         $expired = (now()->timestamp - $last) > ($idleLimit * 60);
-        $absolute = $role === 'cashier' && (now()->timestamp - $loginAt) > (12 * 3600);
+        $absolute = $role === CompanyRole::User->value && (now()->timestamp - $loginAt) > (12 * 3600);
 
         if ($expired || $absolute) {
             Auth::logout();

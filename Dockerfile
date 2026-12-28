@@ -6,12 +6,17 @@ COPY tsconfig.json vite.config.js ./
 COPY resources ./resources
 RUN npm run build
 
-FROM php:8.5-fpm-bookworm
+# From PHP 8.6 on the official image comes without mbstring.
+FROM php:8.6-fpm-trixie
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        nginx supervisor openssl libxml2-dev libpng-dev libzip-dev unzip git \
-    && docker-php-ext-install pdo_mysql pcntl bcmath gd soap zip \
+        nginx supervisor openssl libonig-dev libxml2-dev libpng-dev libzip-dev unzip git \
+    && docker-php-ext-install mbstring pdo_mysql pcntl bcmath gd soap zip \
     && rm -rf /var/lib/apt/lists/*
+
+# The image ships no php.ini. Accounting exports of several months need more than 128 MB.
+RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
+    && printf 'memory_limit=256M\nexpose_php=Off\n' > "$PHP_INI_DIR/conf.d/app.ini"
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 

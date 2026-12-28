@@ -10,6 +10,7 @@
         td { padding: 2pt 0; vertical-align: top; }
         .right { text-align: right; }
         .total { font-size: 12pt; font-weight: bold; }
+        .qr { text-align: center; }
     </style>
 </head>
 <body>
@@ -19,7 +20,9 @@
     <div>{{ $data['supplier']['street'] }}, {{ $data['supplier']['zip'] }} {{ $data['supplier']['city'] }}</div>
     @if(!empty($data['supplier']['registry_note']))<div>{{ $data['supplier']['registry_note'] }}</div>@endif
     <div>{{ $data['supplier']['is_vat_payer'] ? 'Plátce DPH' : 'Neplátce DPH' }}</div>
-    <p>Doklad {{ $data['document_number'] }}<br>{{ $data['issued_at'] }}</p>
+    @php($local = fn (string $moment) => \Carbon\CarbonImmutable::parse($moment)->timezone('Europe/Prague')->format('j. n. Y H:i'))
+    <p>Doklad {{ $data['document_number'] }}<br>{{ $local($data['issued_at']) }}</p>
+    @if(!empty($data['sold_at']))<div>Prodej uskutečněn {{ $local($data['sold_at']) }} (zapsáno dodatečně)</div>@endif
     <table>
         @foreach($data['lines'] as $line)
             <tr>
@@ -39,6 +42,7 @@
     @endif
     @if(!empty($data['include_qr']))
         <p>QR platba, VS {{ $data['payment']['variable_symbol'] }}</p>
+        <div class="qr"><img src="{{ $data['qr_image'] }}" alt="Platební QR kód" width="120" height="120"></div>
     @elseif(!empty($data['payment']['withheld']))
         <p>{{ $data['payment']['withheld'] }}</p>
     @endif

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Domain\Identity\CompanyRole;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -29,6 +30,9 @@ class User extends Authenticatable
             'two_factor_confirmed_at' => 'datetime',
             'disabled_at' => 'datetime',
             'password_changed_at' => 'datetime',
+            'must_change_password' => 'boolean',
+            'temporary_password_expires_at' => 'datetime',
+            'can_create_companies' => 'boolean',
         ];
     }
 
@@ -39,11 +43,31 @@ class User extends Authenticatable
             ->withTimestamps();
     }
 
-    public function isOwnerOf(Company $company): bool
+    public function isAdminAnywhere(): bool
     {
-        return $this->companies()
-            ->where('companies.id', $company->id)
-            ->wherePivot('role', 'owner')
+        return CompanyUser::query()->withoutGlobalScope('company')
+            ->where('user_id', $this->id)
+            ->where('role', CompanyRole::Admin->value)
             ->exists();
+    }
+
+    public function temporaryPasswordExpired(): bool
+    {
+        return $this->must_change_password
+            && $this->temporary_password_expires_at !== null
+            && $this->temporary_password_expires_at->isPast();
+    }
+
+    /**
+     * A password the user chose ends any temporary one.
+     */
+    public function setOwnPassword(string $password): void
+    {
+        $this->forceFill([
+            'password' => $password,
+            'must_change_password' => false,
+            'temporary_password_expires_at' => null,
+            'password_changed_at' => now(),
+        ])->save();
     }
 }

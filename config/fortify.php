@@ -2,6 +2,9 @@
 
 use Laravel\Fortify\Features;
 
+$twoFactor = filter_var(env('TWO_FACTOR_ENABLED', false), FILTER_VALIDATE_BOOL);
+$registration = filter_var(env('REGISTRATION_ENABLED', false), FILTER_VALIDATE_BOOL);
+
 return [
 
     /*
@@ -75,7 +78,12 @@ return [
 
     'home' => '/documents',
 
-    'owner_required' => filter_var(env('TWO_FACTOR_REQUIRED', true), FILTER_VALIDATE_BOOL),
+    // Both switches are off unless the environment turns them on.
+    'two_factor_enabled' => $twoFactor,
+
+    'two_factor_required' => $twoFactor && filter_var(env('TWO_FACTOR_REQUIRED', true), FILTER_VALIDATE_BOOL),
+
+    'registration_enabled' => $registration,
 
     /*
     |--------------------------------------------------------------------------
@@ -163,16 +171,16 @@ return [
     |
     */
 
-    'features' => [
-        Features::registration(),
+    'features' => array_values(array_filter([
+        $registration ? Features::registration() : null,
         Features::resetPasswords(),
         // Features::emailVerification(),
         Features::updateProfileInformation(),
         Features::updatePasswords(),
-        Features::twoFactorAuthentication([
+        $twoFactor ? Features::twoFactorAuthentication([
             'confirm' => true,
             'confirmPassword' => true,
-        ]),
-    ],
+        ]) : null,
+    ])),
 
 ];

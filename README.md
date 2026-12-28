@@ -1,18 +1,32 @@
 # Pokladna · Czech point of sale
 
-Webová pokladna pro více firem: hotovostní doklady, převody s platebním QR, DPH v Kč, podání EET, PDF a evidenční export do Money S3. Rozhraní je česky. Pro první doklad založte firmu a číselnou řadu pro aktuální rok; pro převod potřebujete IBAN, pro zapnutou EET také jednotku, certifikát a pokladní zařízení.
+Webová pokladna pro více firem: hotovostní doklady, převody s platebním QR, DPH v Kč, evidence tržeb EET 2.0, PDF a export do Money S3 a Pohody. Rozhraní je česky a přizpůsobené telefonu a tabletu.
 
-A multi-company register for cash receipts and bank transfers, with Czech VAT, EET submissions, PDFs and Money S3 XML. The UI is Czech; code identifiers and the English guides use English. To issue a first document, create a company and a current-year numbering series. Transfers require an IBAN; enabling EET also requires a unit, certificate and device.
+A multi-company register for cash receipts and bank transfers, with Czech VAT, EET 2.0 reporting, PDFs and XML exports for Money S3 and Pohoda. The UI is Czech and built for phones and tablets; code identifiers and the English guides use English.
+
+## Rychlý start / Quick start
+
+```sh
+composer install && npm ci
+cp .env.example .env && php artisan key:generate
+php artisan migrate:fresh --seed
+npm run build && composer run dev
+```
+
+`migrate:fresh --seed` **maže místní databázi** a založí vývojové účty / **wipes the local database** and creates development accounts: [Backend CS](docs/cs/backend.md#vývojové-účty) · [EN](docs/en/backend.md#development-accounts).
+
+## Dokumentace / Documentation
 
 | Téma / Topic | Česky | English |
 |---|---|---|
-| Instalace, data, provoz a testy / Setup, data, operations and checks | [Backend](docs/cs/backend.md) | [Backend](docs/en/backend.md) |
-| Obrazovky, formuláře a nástroje / Screens, forms and tooling | [Frontend](docs/cs/frontend.md) | [Frontend](docs/en/frontend.md) |
-| Od prodeje po export / Sale through export | [Pracovní postupy](docs/cs/process-flows.md) | [Process flows](docs/en/process-flows.md) |
-| Metody, oprávnění a příklady / Methods, permissions and examples | [HTTP rozhraní](docs/cs/http-api.md) | [HTTP interface](docs/en/http-api.md) |
+| Architektura, data, role, EET, audit / Architecture, data, roles, EET, audit | [Backend](docs/cs/backend.md) | [Backend](docs/en/backend.md) |
+| Nasazení a provoz / Deployment and operation | [Nasazení](docs/cs/deployment.md) | [Deployment](docs/en/deployment.md) |
+| Postupy s diagramy / Flows with diagrams | [Pracovní postupy](docs/cs/process-flows.md) | [Process flows](docs/en/process-flows.md) |
+| Komponenty a obrazovky / Components and screens | [Frontend](docs/cs/frontend.md) | [Frontend](docs/en/frontend.md) |
+| Routy a oprávnění / Routes and permissions | [HTTP rozhraní](docs/cs/http-api.md) | [HTTP interface](docs/en/http-api.md) |
+| Řešení incidentů / Incidents | [Runbooky](docs/runbooks/R1-R5.md) | [Runbooks](docs/runbooks/R1-R5.en.md) |
+| Kontrola před spuštěním / Go-live checklist | [Go / no-go](docs/go-no-go.md) | [Go / no-go](docs/go-no-go.en.md) |
 
-**Nasazení:** MariaDB ukládá relace, cache, zámky, úlohy i selhané úlohy. PDF a exporty zůstávají v privátním souborovém úložišti. Provoz vyžaduje databázový worker a plánovač; Redis/Horizon jsou historické řešení. Při přechodu existující instalace postupujte podle [českého průvodce](docs/cs/backend.md).
+**Rozsah / Scope:** Zkouška proti playgroundu nedokládá přijetí produkčním serverem a exporty nebyly naimportovány do skutečného Money S3 ani Pohody. A playground run does not establish production acceptance, and the exports have not been imported into a real Money S3 or Pohoda. [Známá omezení](docs/cs/process-flows.md#12-známá-omezení) · [Known limitations](docs/en/process-flows.md#12-known-limitations).
 
-**Deployment:** MariaDB stores sessions, cache, locks, jobs and failed jobs; PDFs and exports remain in private file storage. Run a database worker and scheduler. Redis/Horizon are historical. See the [staged cutover](docs/en/backend.md) before switching an existing installation.
-
-**Rozsah / Scope:** Testovací odpověď nedokládá přijetí produkčním serverem, pravost odpovědi EET ani úspěšný import do konkrétního Money S3. A passing test does not establish production acceptance, response authenticity or compatibility with a specific Money S3 installation.
+**Historické dokumenty / Historical documents:** `analyza-pokladni-aplikace-v3.md` a `plan-implementace.md` popisují původní návrh, ne současný stav; aktuální plán je `plan-todo.md`. They describe the original design, not the current state.

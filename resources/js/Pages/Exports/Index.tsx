@@ -1,28 +1,23 @@
-import { useForm } from '@inertiajs/react';
-import { Button, Stack, Typography } from '@mui/material';
-import Layout from '../../Layout';
+import { Typography } from '@mui/material';
+import Page from '../../components/ui/Page';
+import PageHeader from '../../components/ui/PageHeader';
+import ExportForm, {
+    type ExportFilters,
+    type ExportPreview,
+} from '../../features/exports/components/ExportForm';
+import ExportTable, { type ExportSummary } from '../../features/exports/components/ExportTable';
 
-export default function Index({
-    exports,
-}: {
-    exports: { id: string; documents_count: number; created_at: string }[];
-}) {
-    const form = useForm({ period_from: '', period_to: '' });
+type Props = { filters: ExportFilters; preview: ExportPreview; exports: ExportSummary[] };
 
+export default function Index({ filters, preview, exports }: Props) {
     return (
-        <Layout>
-            <Typography variant="h5">Export do Money S3</Typography>
-            <Typography sx={{ my: 1 }}>Evidenční export. Doklady čekající na EET se nezařadí.</Typography>
-            <Button variant="contained" disabled={form.processing} onClick={() => form.post('/exports')}>
-                Vytvořit XML
-            </Button>
-            <Stack sx={{ mt: 2 }}>
-                {exports.map((row) => (
-                    <Typography key={row.id}>
-                        {row.created_at} · {row.documents_count} dokladů
-                    </Typography>
-                ))}
-            </Stack>
-        </Layout>
+        <Page wide>
+            <PageHeader title="Export pro účetní" />
+            <Typography sx={{ mb: 2 }}>
+                Každý doklad se do jednoho programu exportuje jen jednou. Hotové soubory stáhnete v historii.
+            </Typography>
+            <ExportForm filters={filters} preview={preview} />
+            <ExportTable exports={exports} />
+        </Page>
     );
 }

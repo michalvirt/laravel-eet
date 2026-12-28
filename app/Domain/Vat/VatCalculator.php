@@ -77,6 +77,11 @@ final class VatCalculator
             throw new InvalidArgumentException('Částka dokladu musí být alespoň 1 Kč.');
         }
 
+        // The EET schema accepts amounts below one hundred million only.
+        if ($totalGross->isGreaterThanOrEqualTo('100000000')) {
+            throw new InvalidArgumentException('Částka dokladu je příliš vysoká.');
+        }
+
         $computed = $this->allocateLineTax($computed, $breakdown, $vatPayer);
         $total = $totalGross->getAmount()->__toString();
         $kind = $this->kind($vatPayer, $totalGross);

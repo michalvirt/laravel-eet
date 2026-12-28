@@ -1,76 +1,149 @@
-# Backend a nasazení
+# Backend
 
-[English](../en/backend.md) · [Úvod](../../README.md) · [Pracovní postupy](process-flows.md) · [HTTP](http-api.md)
+[English](../en/backend.md) · [Úvod](../../README.md) · [Nasazení](deployment.md) · [Pracovní postupy](process-flows.md) · [HTTP](http-api.md) · [Frontend](frontend.md)
+
+Laravel 13 a PHP 8.6, Inertia 3 s Reactem 19, Fortify. Databáze je lokálně SQLite, v nasazení MariaDB; relace, cache, zámky i fronty jsou v databázi.
 
 ## Spuštění pro vývoj
 
-Použijte verzi PHP a rozšíření odpovídající `composer.lock` (kontejner používá PHP 8.5), Composer, Node/npm, PDO pro zvolenou DB, BCMath, OpenSSL, DOM/XML a GD. V kořeni repozitáře spusťte pro **novou místní instalaci**:
+Potřebujete PHP s rozšířeními podle `composer.lock` (BCMath, OpenSSL, DOM/XML, GD, PDO), Composer a Node 24. V kořeni repozitáře:
 
 ```sh
 composer install
 cp .env.example .env
 php artisan key:generate
-# Před migrací nastavte v .env místní databázi.
 php artisan migrate
 npm ci
 npm run build
-php artisan serve
+composer run dev
 ```
 
-Pro živé změny ve Vite spusťte vedle PHP serveru `npm run dev`. Lokálně lze použít SQLite (`DB_DATABASE` nasměrujte na existující soubor); nasazení používá MariaDB. Pro asynchronní funkce spusťte také níže uvedený worker a plánovač. Do vývojového nebo testovacího prostředí nekopírujte produkční klíče, certifikáty, údaje zákazníků ani databáze.
+`composer run dev` spustí web, Vite, log a worker pro fronty `eet,mail,exports,default`. Plánovač spusťte zvlášť (`php artisan schedule:work`), pokud chcete opakování EET. Do vývojového prostředí nekopírujte produkční klíče, certifikáty, údaje zákazníků ani databáze.
 
-## Cesta požadavku a vlastnictví dat
+### Vývojové účty
 
-`routes/web.php` → middleware relace → controller a autorizační policy → akce/doménová služba → Eloquent/DB nebo privátní úložiště. Jde o aplikaci Inertia s přihlášením přes cookie, ne o tokenové API. Účet spravuje Fortify s guardem `web`. Při vystavení se neposílá ID firmy.
+`php artisan migrate:fresh --seed` **smaže celou místní databázi** a s `APP_ENV=local` založí dvě firmy, číselné řady, šablony a účty `jana.novakova@pokladna.test` (administrátor obou firem), `petr.svoboda@pokladna.test` (uživatel v jedné) a `lucie.dvorakova@pokladna.test` (uživatel v obou). Společné heslo je v `database/seeders/DevelopmentSeeder.php`. EET mají firmy vypnuté. Po novém roce doplní `php artisan db:seed` řady pro nový rok. Testovací certifikáty playgroundu patří do `storage/app/private/eet-playground/`, git je ignoruje.
 
-| Záznamy | Co hledat v implementaci |
+Do produkce se účty nedostanou: seeder mimo `local` skončí chybou, není v Docker image a `app:assert-no-dev-accounts` zastaví start aplikace nad databází, která takový účet obsahuje.
+
+## Účty
+
+- **První administrátor:** `php artisan app:create-admin`. Po přihlášení si založí firmu.
+- **Další lidé:** administrátor je zve na `/settings/users`. Nový účet dostane e-mailem dočasné heslo na 48 hodin, které musí hned změnit. Existující účet se jen přiřadí k firmě.
+- **Pošta:** pozvánky i doklady posílá worker z fronty `mail`. S `MAIL_MAILER=log` je najdete v `storage/logs/laravel.log` **včetně dočasného hesla**; produkce v tom případě pozvánku odmítne.
+- **Nové firmy** smí zakládat administrátor kterékoli firmy a účet založený konzolí nebo registrací.
+
+## Architektura
+
+Požadavek: `routes/web.php` → middleware → controller a policy → akce nebo doménová služba → Eloquent / privátní úložiště. Jde o aplikaci Inertia s přihlášením přes cookie, ne o tokenové API.
+
+| Umístění | Obsah |
 |---|---|
-| `User`, `Company`, `CompanyUser` | Členství s UUID v `company_user` přiděluje `owner` nebo `cashier` **pro konkrétní firmu**. `EnsureCompany` vybere platné členství (náhradou první), bez členství přesměruje na založení firmy. Nastaví `CompanyContext` ještě před navázáním modelů v routě. `BelongsToCompany` filtruje, jen když kontext existuje; úlohy a příkazy mimo požadavek musí záznamy vybírat výslovně. |
-| `EetUnit`, `EetDevice`, `EetCertificate`, `DocumentSeries` | Zařízení má jednotku a může mít certifikát; aktivní řada při vystavení odpovídá firmě, druhu a při EET také zařízení. Druh `manual_backup` lze založit, běžné vystavení ale vybírá jen `cash`/`transfer`. |
-| `Document`, `DocumentItem`, `DocumentTemplate` | Doklad, seřazené položky, snímek dodavatele a tisku, pražské DUZP a částky vznikají v jedné transakci. Číslo dokladu i klíč opakování jsou jedinečné v rámci firmy; jeden originál má nejvýše jedno storno. Šablona ukládá vstupní hodnoty, nikoli číslo dokladu nebo důkaz o evidenci. |
-| `EetSubmission`, `EetAttempt` | Jeden záznam evidence na doklad (i `not_applicable`), zvlášť pokusy včetně UUID zprávy, výsledku, času a údajů o certifikátu. Evidence odkazuje na potvrzený pokus a jeho certifikát. Fiskální stav `failed` **není** totéž co selhaná úloha Laravelu ve `failed_jobs`. |
-| `MoneyS3Export`, `AuditLog` | Export propojuje doklady se soukromým XML souborem, počtem, velikostí a SHA-256. Audit ukládá aktéra/kontext, čas, metadata, IP a user agent. `AuditLog::record` odstraní vybrané citlivé klíče na nejvyšší úrovni; neanonymizuje libovolný text. Nelogujte těla požadavků, tajné údaje ani DIČ fyzických osob. |
+| `app/Http/Controllers` | Vstup, autorizace, data pro stránky. |
+| `app/Actions` | Zápisové operace: `Documents`, `Exports`, `Users`, `Fortify`. |
+| `app/Domain` | Pravidla bez HTTP: `Eet`, `Vat`, `Payments`, `Accounting`, `Certificates`, `Ares`, `Identity`, `Pdf`. |
+| `app/Policies` | Oprávnění (`Company`, `Document`, `DocumentTemplate`). |
+| `app/Jobs`, `app/Mail`, `app/Console/Commands` | Fronta `eet` a `mail`, e-maily, příkazy. |
+| `resources/eet`, `resources/schemas` | XSD EET, certifikáty I.CA; XSD Money S3 a Pohody. |
 
-`database/migrations` určuje unikátní klíče, vazby a shodu celokorunové částky k úhradě s celkem (SQLite trigger, MariaDB CHECK). Tabulky `vat_rates`, `pdf_template_versions` či `company_assets` neznamenají existenci administračního HTTP API. Sazby kalkulátoru a verze tiskové šablony se nyní vybírají v kódu. Přístup vynucují `CompanyPolicy`, `DocumentPolicy` a `DocumentTemplatePolicy`, nikoli skrytá položka menu.
-
-Při aktualizaci `Document` chrání model částky a tisková data vystaveného dokladu; provozní údaje o úhradě, prezentaci QR, e-mailu, cestě k PDF a exportu lze změnit. `EetSubmission` chrání identitu tržby a dovolí čas tržby/lhůtu i údaje o přijatém výsledku zapsat jednou. Tyto kontroly nejsou neměnným souborovým ani databázovým archivem. Navzdory modelu a metodě policy pro členství nemá aplikace routu na pozvání pokladního či správu členů.
-
-Při `TWO_FACTOR_REQUIRED=true` potřebují vlastníci **kterékoli** firmy a účty bez členství před vstupem do aplikace potvrzené 2FA. Samotný pokladní může pracovat bez 2FA, ale bez potvrzení nezaloží firmu. `EnforceSessionLimits` používá roli z relace: nečinnost pokladního 15 minut, celkem nejvýše 12 hodin; ostatní 60 minut nečinnosti. Platí na routách aplikace, ne na každé routě Fortify. `SecurityHeaders` nastavuje CSP s nonce pro skripty, zakazuje vložení do rámce a povoluje vývojový Vite pouze na místní smyčce.
-
-## Nasazení pouze s databází
-
-Provozujte web (PHP-FPM/nginx), **jeden či více databázových workerů**, **jeden plánovač** a MariaDB. Všechny aplikační procesy musí mít shodný klíč, nastavení DB, pošty, úložiště a EET. Sestavte a nasaďte `public/build`, `storage/app/private` umístěte na trvalé úložiště sdílené s workery, web vystavte přes HTTPS. Do databáze patří provozní stav, nikoli PDF, XML soubory či aplikační logy.
-
-Pro Compose předejte `APP_KEY`, `DB_PASSWORD` a `DB_ROOT_PASSWORD` chráněným zdrojem **pro interpolaci Compose** (prostředí nasazení nebo `.env`/`--env-file` pro Compose). `DB_ROOT_PASSWORD` patří pouze službě MariaDB: **nikdy ho nevkládejte do `.env.runtime`**. Volitelný `.env.runtime` předává aplikačním kontejnerům např. `EET_ENDPOINT`, `APP_URL`, důvěryhodné hostitele a poštovní nastavení; **není** zdrojem pro dosazení `${…}` v Compose. Výslovný `environment` v Compose má přednost. Ani jeden soubor neukládejte do gitu.
-
-Při nové instalaci `docker compose up -d --build` sestaví frontend ve fázi s Node. Zdravá MariaDB → jednorázová služba `migrate` (`php artisan migrate --force`) → až po úspěšném ukončení startuje `app` → po úspěšné kontrole `/up` startují `worker` a `scheduler`. Migraci pro nasazení provádí jediný proces **bez `--isolated`**: před první migrací ještě neexistuje databázová tabulka zámků cache. Pokud start nepokračuje, ověřte `docker compose ps -a` a `docker compose logs migrate`; nepouštějte další migrátory. Worker má jeden pokus a timeout 60 sekund.
-
-| Nastavení | Volba pro nasazení |
+| Middleware | Úloha |
 |---|---|
-| `APP_ENV`, `APP_DEBUG`, `APP_URL`, `APP_KEY` | `production`, `false`, skutečná HTTPS adresa a bezpečně předaný trvalý klíč. Při dalším nasazení klíč negenerujte znovu: šifruje i materiál certifikátů. Nastavte `TRUSTED_HOSTS`, `TRUSTED_PROXIES` a bezpečné cookies podle domény a proxy. |
-| `DB_CONNECTION`, `DB_HOST`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | `mariadb`, privátní hostitel DB, určená databáze a přístup s potřebným minimem oprávnění. Platí i pro worker a plánovač. |
-| `SESSION_DRIVER`, `CACHE_STORE`, `QUEUE_CONNECTION`, `QUEUE_FAILED_DRIVER` | `database`, `database`, `database`, `database-uuids`. **Před** přepnutím připravte tabulky `sessions`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`. Limity i zámky musí ve všech procesech používat stejnou MariaDB. |
-| `TWO_FACTOR_REQUIRED`, `ICO_CHECK` | Pro nasazení obě `true`. Vypnutí kontrol slouží vývoji, nenahrazuje ověření fiskálních údajů. |
-| `EET_ENV`, `EET_ENDPOINT`, `EET_VERIFY_TLS`, `EET_CA_BUNDLE`, `EET_TIMEOUT` | Zvolte odpovídající prostředí a schválenou SOAP adresu; ukázková adresa je zástupná. Produkce vyžaduje ověřování TLS, případně nastavte důvěryhodný CA bundle. Výchozí timeout je 3 s. `OPENSSL_BINARY` může vybrat CLI pro starší PKCS#12. |
-| `ARCHIVE_PDF`, `MAIL_MAILER`, `MAIL_*` | Zvolte způsob uložení PDF, skutečný poštovní transport a odesílatele. Lokální mailer `log` poštu nedoručuje. Obsah PDF popisují [pracovní postupy](process-flows.md). |
+| `SecurityHeaders` | CSP s nonce, zákaz rámování, `Referrer-Policy: same-origin`. |
+| `EnsurePasswordChanged` | S dočasným heslem pustí jen na změnu hesla a odhlášení. |
+| `admin.2fa` | Při povinném 2FA pošle administrátora na nastavení. |
+| `company` (`EnsureCompany`) | Po přihlášení vynutí výběr firmy, nastaví `CompanyContext` před navázáním modelů, odmítne zápis ze stránky jiné firmy (`X-Company-Id`). |
+| `session.limits` | Nečinnost: uživatel 15 minut (celkem nejvýše 12 hodin), ostatní 60 minut. |
 
-```sh
-php artisan queue:work database --queue=eet,mail,exports,default
-php artisan schedule:work
+**Pořadí zámků:** vystavení i storno zamykají nejdřív číselnou řadu a teprve potom čtou doklady. Zámek na ještě neexistující řádek před tím vede na MariaDB k deadlocku. Export jednoho programu chrání zámek v cache.
+
+Modely s `BelongsToCompany` se filtrují jen tehdy, když je nastavený kontext firmy. Úlohy a příkazy mimo požadavek musí záznamy vybírat výslovně.
+
+## Datový model
+
+```mermaid
+erDiagram
+  COMPANY ||--o{ COMPANY_USER : "has members"
+  USER ||--o{ COMPANY_USER : "belongs"
+  COMPANY ||--o{ EET_UNIT : ""
+  EET_UNIT ||--o{ EET_DEVICE : ""
+  EET_CERTIFICATE |o--o{ EET_DEVICE : ""
+  COMPANY ||--o{ DOCUMENT_SERIES : ""
+  DOCUMENT_SERIES ||--o{ DOCUMENT : "numbers"
+  DOCUMENT ||--o{ DOCUMENT_ITEM : ""
+  DOCUMENT |o--o| DOCUMENT : "storno of"
+  DOCUMENT ||--|| EET_SUBMISSION : ""
+  EET_SUBMISSION ||--o{ EET_TRANSACTION : "attempts"
+  ACCOUNTING_EXPORT }o--o{ DOCUMENT : "contains"
+  COMPANY ||--o{ FEATURE_TOGGLE : ""
+  COMPANY ||--o{ DOCUMENT_TEMPLATE : ""
 ```
 
-Dohlížejte na běh procesů a po nasazení je restartujte. Namísto `schedule:work` lze každou minutu spouštět z cronu `php artisan schedule:run`, nikoli obojí. Pořadí front určuje prioritu: vytížená `eet` může zpozdit ostatní. `SendEetSubmissionJob` používá `eet`, `SendDocumentEmailJob` používá `mail`. Export nyní nevytváří úlohu: odběr fronty `exports` neznamená asynchronní vytváření XML.
+| Tabulka | Co drží |
+|---|---|
+| `users` | Účet; výchozí firma, dočasné heslo a jeho expirace, `can_create_companies`. |
+| `companies`, `company_user` | Firma a členství s rolí `admin` nebo `user`. |
+| `eet_units`, `eet_devices`, `eet_certificates` | Evidenční jednotka, pokladní zařízení, šifrovaný certifikát a heslo. |
+| `document_series`, `documents`, `document_items` | Číselná řada a neměnný snímek dokladu. Klíč opakování i číslo jsou jedinečné ve firmě, originál má nejvýše jedno storno. |
+| `document_templates` | Uložené vstupy pro nový doklad, společné ve firmě. |
+| `eet_submissions` | Jeden záznam na doklad (i `not_applicable`); zároveň fronta s počtem pokusů, stavem, lhůtou a POK. |
+| `eet_transactions` | Jeden neměnný řádek na odeslanou zprávu. |
+| `feature_toggles` | Vypínač odesílání EET pro firmu. |
+| `accounting_exports`, `accounting_export_documents` | Soubory exportů a které doklady už do kterého programu šly. |
+| `audit_logs` | Události aplikace. |
+| `jobs`, `failed_jobs`, `sessions`, `cache`, `cache_locks` | Provozní stav Laravelu. Fiskální stav `failed` **není** selhaná úloha. |
 
-| Příkaz (`routes/console.php`) | Frekvence | Účinek |
+Migrace určují unikátní klíče a shodu celokorunové částky k úhradě s celkem (SQLite trigger, MariaDB CHECK). Po úpravě tabulky `documents` na SQLite je nutné triggery obnovit. Tabulky `vat_rates`, `pdf_template_versions` a `company_assets` nemají správu v UI; sazby a šablona se vybírají v kódu.
+
+## Role a oprávnění
+
+Role platí **pro konkrétní firmu**. Vynucují je policies, ne skryté položky menu; `PermissionMatrixTest` vyžaduje, aby každá routa byla zařazená.
+
+| Akce | Administrátor (`admin`) | Uživatel (`user`) |
 |---|---|---|
-| `eet:requeue` | Každou minutu | Vrátí `sending` starší minuty do `pending_retry`; zařadí čekající ID s nastalým termínem pokusu. Služba kontroluje stav a lhůtu pod řádkovým zámkem. |
-| `ops:watchdog` | Každých 5 min | Ověří DB; spočítá selhání, čekající s lhůtou <12 h a nepotvrzené QR >1 den. Selhání nebo blízká lhůta vrátí nenulový kód, samotný počet QR ne. |
-| `eet:canary` | Každých 15 min | Pro způsobilý certifikát se zařízením odešle podepsané ověřovací volání `CANARY`. Nejde o doklad; příkaz nevyhodnotí odpověď jako důkaz přijetí. |
-| `eet:warn` | Každou hodinu | Zaloguje čekající lhůty <12 h a aktivní certifikáty expirující do 60 dní. Nejde o e-mail zákazníkovi. |
+| Vystavit, vytisknout, poslat e-mailem, ukázat QR, potvrdit platbu, hledat doklady | ano | ano |
+| Dodatečný zápis prodeje | ano | ne |
+| Šablony: vytvořit, použít, upravit, smazat | ano | ano |
+| Přepnout firmu, nastavit výchozí | ano | ano |
+| Storno | ano | ne |
+| Nastavení firmy, řady, zařízení, certifikáty | ano | ne |
+| Uživatelé a pozvánky | ano | ne |
+| Fronta, vypínač a audit EET; ruční odeslání | ano | ne |
+| Export pro účetní, protokol událostí | ano | ne |
+| Archivovat nebo smazat firmu | ano | ne |
 
-**Přechod z historického Redis/Horizon:** zazálohujte MariaDB, klíče i soukromé soubory a ověřte obnovu mimo produkci. Pozastavte zápisy a starý plánovač; ve všech původních frontách sepište čekající, rezervované/rozpracované, odložené **i selhané** úlohy. Nechte rozpracované doběhnout; budoucí a selhané porovnejte s evidencí, pokusy a již doručenou poštou. Zaznamenejte, co a kde opakovat; neposílejte naslepo potvrzené tržby ani poštu znovu. Poté zastavte staré workery, proveďte/ověřte migrace tabulek, přepněte ovladače **všech** procesů, obnovte cache konfigurace a spusťte DB workery a plánovač. Staré relace se nepřenášejí: počítejte s novým přihlášením, prázdnou cache a novými počítadly limitů. Před otevřením provozu ověřte odběr úloh, selhání, lhůty a privátní soubory. Staré úložiště a zálohy pro návrat zachovejte do ověření; **nemažte volumes a nepoužívejte `docker compose down -v`**. Nespouštějte dva plánovače. Redis ani Horizon do cílového provozu nepatří.
+Firma musí mít alespoň jednoho administrátora. Dvoufázové přihlášení existuje jen při `TWO_FACTOR_ENABLED=true`; s `TWO_FACTOR_REQUIRED=true` ho musí mít administrátoři kterékoli firmy a účty bez členství.
 
-Nasazení ověřte přes `php artisan migrate:status`, `php artisan schedule:list`, `php artisan queue:failed` a watchdog. `/up` vrací stav frameworku, ne EET či front od začátku do konce. Privátní PDF/exporty zálohujte samostatně: zkontrolujte `scripts/backup.sh` a `scripts/restore.sh`; samotný SQL dump neobnoví soubory ani `APP_KEY`.
+## EET
+
+| Třída | Odpovědnost |
+|---|---|
+| `Eet2SubmissionService` | Zámek záznamu, podpis, zápis transakce, vyhodnocení, opakování. |
+| `EetMessageBuilder`, `EetSigner` | XML podle XSD 4.1 a WS-Security podpis těla (RSA-SHA256). |
+| `HttpEetTransport` / `FakeEetTransport` | Volání serveru; v testech náhrada. |
+| `EetResponseReader`, `EetResponseVerifier` | Parsování odpovědi a ověření podpisu potvrzení. |
+| `SigningCertificate` | Certifikát pokladny, po vypršení jiný platný téže firmy. |
+| `EetSendingSwitch` | Vypínač odesílání. |
+| `CertificateExpiry` | Upozornění podle nejnovějšího použitelného certifikátu (60 dní předem). |
+| `SendEetSubmissionJob` | Odeslání z fronty `eet`. |
+
+Stavy `eet_submissions`: `awaiting_trigger` (čeká na potvrzení platby), `pending_retry`, `sending`, `sent`, `failed` (automaticky se neopakuje), `not_applicable`, `voided`. Přechody, opakování a lhůtu popisují [pracovní postupy](process-flows.md).
+
+## Audit
+
+| Záznam | Obsah | Kde je vidět |
+|---|---|---|
+| `eet_transactions` | Celá komunikace jedné zprávy: časy odeslání, odpovědi a serveru, uživatel a původce, pokladna, certifikát, UUID, pořadí pokusu, **odchozí i příchozí XML**, HTTP stav, výsledek, podpis, POK, chybový kód a zpráva, varování, `X-Global-Transaction-Id`. | **Audit EET** (`/eet/transactions`) |
+| `audit_logs` | Události (správa uživatelů, změny firem a nastavení, ARES, QR, storna, exporty, výsledky EET, vypínač) s metadaty, IP a user agentem. **Přihlášení a odhlášení se nezaznamenávají.** | **Protokol událostí** (`/audit`) |
+
+Řádek transakce vzniká **před** odesláním, doplní se jednou a potom ho model nedovolí změnit ani smazat (přímý zásah do databáze tomu nezabrání). Neobsahuje soukromý klíč ani heslo. Záznamy převzaté ze starší verze nemají XML. Retenční mazání není. `AuditLog::record` odstraní vybrané citlivé klíče jen na nejvyšší úrovni; do logů nepatří tajné údaje ani daňová čísla fyzických osob.
+
+## Účetní export
+
+`CreateAccountingExportAction` vybere doklady ještě neexportované do zvoleného programu, sestaví XML (`app/Domain/Accounting`), ověří ho proti XSD výrobce a teprve potom uloží a označí. XSD v `resources/schemas` aktualizujte spolu s verzí programu a upravte referenční soubory v `tests/Fixtures/exports`.
+
+## Úlohy na pozadí
+
+`SendEetSubmissionJob` používá frontu `eet`, `SendDocumentEmailJob` a pozvánky frontu `mail`. Export běží v požadavku. Plánované příkazy (`routes/console.php`): `eet:requeue`, `eet:canary`, `eet:warn`, `ops:watchdog`; frekvence a provoz viz [nasazení](deployment.md#worker-plánovač-a-sledování).
 
 ## Ověření
 
@@ -80,10 +153,16 @@ php artisan test
 composer audit
 ```
 
-`composer test` také spustí testy Laravelu. Cíleně např. `php artisan test --filter=DocumentFlowTest` nebo `php artisan test --filter=AresLookupTest`. Jednotkové testy ověřují DPH, místní podpisy a PKCS#12; funkční testy kontrolují izolaci firem, 2FA vlastníka, firmy/nastavení/šablony, stavy EET, PDF, XML a CSP. Pro UI viz [ověření frontendu](frontend.md#ověření).
+Frontendové kontroly viz [frontend](frontend.md#ověření). `tests/bootstrap.php` vytvoří dočasný `APP_KEY`, `phpunit.xml` používá SQLite v paměti, náhradní EET a poštu v poli.
 
-| Co kontrola ověřuje | Rozsah a omezení |
+| Sada | Co ověřuje |
 |---|---|
-| Běžný běh PHPUnit | `tests/bootstrap.php` pro proces vytvoří dočasný `APP_KEY`; místní `.env` ani produkční klíč nejsou potřeba. `phpunit.xml` standardně používá SQLite v paměti, relace/cache/poštu v polích a synchronní fronty. |
-| Databázové regresní testy | `AresLookupTest` zvolí databázovou cache a simuluje chyby ARES; ověří pozastavení volání a vypršení této ochrany. `DocumentFlowTest` použije databázovou relaci/cache/frontu, přes HTTP potvrdí kontaktní platbu, ověří záznamy relace a `jobs` a spustí **skutečný** odběr `queue:work database --once` se seznamem front. Výsledek: jedno odeslání do náhrady EET, stav `sent`, prázdná fronta a žádná selhaná úloha. |
-| Ověření nasazení | Migrace, cache ARES a zpracování kontaktní QR platby workerem byly ověřeny také na jednorázové MariaDB 11.8. Nejde o zátěžový test, test souběhu ani důkaz produkčního doručení. Živý ARES/SMTP, přijetí tržby a pravost odpovědi správce daně, tisk a import do Money S3 vyžadují zvláštní schválené ověření. |
+| `DocumentFlowTest`, `DocumentTemplateTest` | Vystavení, idempotence, QR a potvrzení, storno, skutečný databázový worker, šablony. |
+| `EetSendingTest`, `EetAccessTest`, `EetResponseReaderTest` | Ověření podpisu (i nahrané odpovědi playgroundu), stavy a opakování, lhůta, vypínač, audit, přístup. |
+| `PermissionMatrixTest`, `InvitationTest`, `SignIn*Test`, `CompanySelectionTest` | Role, pozvánky, přepínače přihlášení, výběr firmy. |
+| `DocumentInputTest`, `DocumentHistoryTest`, `LateEntryTest` | Chybné vstupy, hledání dokladů, dodatečný zápis. |
+| `CertificateManagementTest` | Zneplatnění, smazání a upozornění na konec platnosti. |
+| `AccountingExportTest`, `AccountingExporterTest` | Pravidla exportu a shoda se schématy výrobců. |
+| `AresLookupTest`, `PdfArchiveTest`, `ContentSecurityPolicyTest` a další | ARES, PDF s QR, hlavičky, DPH, podpisy. |
+
+**Neověřeno:** produkční přijetí tržby a podpis produkční odpovědi, doručení přes skutečné SMTP, import do Money S3 a Pohody, tisk. Migrace a souběžné prodeje byly 28. 12. 2026 vyzkoušeny na místní MariaDB 13.1; nasazení používá 11.8. Testy i CI běží jen na SQLite.

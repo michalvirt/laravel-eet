@@ -71,7 +71,7 @@ class AresLookupTest extends TestCase
 
     public function test_owner_can_create_a_natural_person_company(): void
     {
-        $user = User::factory()->create(['two_factor_confirmed_at' => now()]);
+        $user = User::factory()->founder()->create(['two_factor_confirmed_at' => now()]);
 
         $this->actingAs($user)->post('/companies', [
             'name' => 'Jan Novák',
@@ -94,7 +94,7 @@ class AresLookupTest extends TestCase
 
     public function test_playground_identifier_is_stored_when_ico_check_is_off(): void
     {
-        $user = User::factory()->create(['two_factor_confirmed_at' => now()]);
+        $user = User::factory()->founder()->create(['two_factor_confirmed_at' => now()]);
         $payload = [
             'name' => 'Testovací subjekt',
             'ico' => 'CZ00000019',

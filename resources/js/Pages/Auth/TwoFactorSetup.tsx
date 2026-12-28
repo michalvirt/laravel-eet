@@ -1,8 +1,8 @@
 import { Alert, Stack, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
-import Layout from '../../Layout';
-import PasswordConfirmation from '../../features/two-factor/PasswordConfirmation';
-import ScanCode from '../../features/two-factor/ScanCode';
+import Page from '../../components/ui/Page';
+import PasswordConfirmation from '../../features/two-factor/components/PasswordConfirmation';
+import ScanCode from '../../features/two-factor/components/ScanCode';
 import { loadEnrollment, type Enrollment } from '../../features/two-factor/enrollment';
 
 type Props = { confirmed: boolean; enabled: boolean };
@@ -20,7 +20,7 @@ export default function TwoFactorSetup({ confirmed, enabled }: Props) {
     }, [confirmed, enabled, retry]);
 
     return (
-        <Layout>
+        <Page>
             <Typography variant="h5" sx={{ mb: 2 }}>
                 Dvoufázové ověření
             </Typography>
@@ -55,6 +55,6 @@ export default function TwoFactorSetup({ confirmed, enabled }: Props) {
                     </>
                 )}
             </Stack>
-        </Layout>
+        </Page>
     );
 }

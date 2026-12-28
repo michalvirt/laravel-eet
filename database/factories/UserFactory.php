@@ -34,6 +34,16 @@ class UserFactory extends Factory
     }
 
     /**
+     * An account that may found its first company.
+     */
+    public function founder(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'can_create_companies' => true,
+        ]);
+    }
+
+    /**
      * Indicate that the model's email address should be unverified.
      */
     public function unverified(): static

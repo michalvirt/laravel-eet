@@ -1,11 +1,13 @@
-import { createInertiaApp } from '@inertiajs/react';
+import { createInertiaApp, router, type ResolvedComponent } from '@inertiajs/react';
 import { createTheme, CssBaseline, ThemeProvider } from '@mui/material';
 import { createRoot } from 'react-dom/client';
-import type { ComponentType, ReactNode } from 'react';
+import { sendShownCompany } from './lib/companyHeader';
+import AppLayout from './layouts/AppLayout';
+import AuthLayout from './layouts/AuthLayout';
 import Notices from './Notices';
 
 const theme = createTheme({
-    palette: { primary: { main: '#0f766e' }, background: { default: '#f4f7f6' } },
+    palette: { primary: { main: '#3f50b5' }, background: { default: '#f4f7f6' } },
     typography: { fontSize: 16 },
     components: {
         MuiButton: { styleOverrides: { root: { minHeight: 44 } } },
@@ -14,8 +16,11 @@ const theme = createTheme({
 });
 
 const nonce = document.querySelector('meta[name="csp-nonce"]')?.getAttribute('content') ?? undefined;
-type PageModule = { default: ComponentType & { layout?: (page: ReactNode) => ReactNode } };
+type PageModule = { default: ResolvedComponent };
 const pages = import.meta.glob<PageModule>('./Pages/**/*.tsx');
+const withoutNavigation = /^(Auth\/(?!TwoFactorSetup)|Companies\/(Select|NoAccess)$)/;
+
+sendShownCompany(router);
 
 createInertiaApp({
     nonce,
@@ -23,7 +28,8 @@ createInertiaApp({
         const load = pages[`./Pages/${name}.tsx`];
         if (!load) throw new Error(`Unknown Inertia page: ${name}`);
         const { default: page } = await load();
-        page.layout ??= (pageNode) => <Notices>{pageNode}</Notices>;
+        // Layouts persist between visits, so notices and navigation stay mounted.
+        page.layout ??= [Notices, withoutNavigation.test(name) ? AuthLayout : AppLayout];
         return page;
     },
     setup({ el, App, props }) {

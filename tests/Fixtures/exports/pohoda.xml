@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="Windows-1250"?>
+<dat:dataPack xmlns:dat="http://www.stormware.cz/schema/version_2/data.xsd" xmlns:vch="http://www.stormware.cz/schema/version_2/voucher.xsd" xmlns:inv="http://www.stormware.cz/schema/version_2/invoice.xsd" xmlns:typ="http://www.stormware.cz/schema/version_2/type.xsd" version="2.0" id="00000000-0000-7000-8000-000000000001" ico="00000019" application="Pokladna" note="Export dokladů z pokladny">
+ <dat:dataPackItem version="2.0" id="PH270001">
+  <vch:voucher version="2.0">
+   <vch:voucherHeader>
+    <vch:voucherType>receipt</vch:voucherType>
+    <vch:number>
+     <typ:numberRequested>PH270001</typ:numberRequested>
+    </vch:number>
+    <vch:date>2027-01-05</vch:date>
+    <vch:datePayment>2027-01-05</vch:datePayment>
+    <vch:dateTax>2027-01-05</vch:dateTax>
+    <vch:text>Káva a zákusek „Větrník“</vch:text>
+    <vch:symPar>270001</vch:symPar>
+    <vch:note>EET odesláno z pokladny, POK b3a09b52-7c87-4014-a496-4c7a53cf9125-03</vch:note>
+   </vch:voucherHeader>
+   <vch:voucherSummary>
+    <vch:homeCurrency>
+     <typ:priceNone>0.00</typ:priceNone>
+     <typ:priceLow>50.00</typ:priceLow>
+     <typ:priceLowVAT>6.00</typ:priceLowVAT>
+     <typ:priceLowSum>56.00</typ:priceLowSum>
+     <typ:priceHigh>100.00</typ:priceHigh>
+     <typ:priceHighVAT>21.00</typ:priceHighVAT>
+     <typ:priceHighSum>121.00</typ:priceHighSum>
+    </vch:homeCurrency>
+   </vch:voucherSummary>
+   <vch:EET>
+    <typ:stateEET>externally</typ:stateEET>
+   </vch:EET>
+  </vch:voucher>
+ </dat:dataPackItem>
+ <dat:dataPackItem version="2.0" id="PH270002">
+  <vch:voucher version="2.0">
+   <vch:voucherHeader>
+    <vch:voucherType>receipt</vch:voucherType>
+    <vch:number>
+     <typ:numberRequested>PH270002</typ:numberRequested>
+    </vch:number>
+    <vch:date>2027-01-06</vch:date>
+    <vch:datePayment>2027-01-06</vch:datePayment>
+    <vch:dateTax>2027-01-06</vch:dateTax>
+    <vch:text>Káva a zákusek „Větrník“</vch:text>
+    <vch:symPar>270001</vch:symPar>
+    <vch:note>EET odesláno z pokladny, POK b3a09b52-7c87-4014-a496-4c7a53cf9125-03</vch:note>
+   </vch:voucherHeader>
+   <vch:voucherSummary>
+    <vch:homeCurrency>
+     <typ:priceNone>0.00</typ:priceNone>
+     <typ:priceLow>-50.00</typ:priceLow>
+     <typ:priceLowVAT>-6.00</typ:priceLowVAT>
+     <typ:priceLowSum>-56.00</typ:priceLowSum>
+     <typ:priceHigh>-100.00</typ:priceHigh>
+     <typ:priceHighVAT>-21.00</typ:priceHighVAT>
+     <typ:priceHighSum>-121.00</typ:priceHighSum>
+    </vch:homeCurrency>
+   </vch:voucherSummary>
+   <vch:EET>
+    <typ:stateEET>externally</typ:stateEET>
+   </vch:EET>
+  </vch:voucher>
+ </dat:dataPackItem>
+ <dat:dataPackItem version="2.0" id="FAKTURA270001">
+  <inv:invoice version="2.0">
+   <inv:invoiceHeader>
+    <inv:invoiceType>issuedInvoice</inv:invoiceType>
+    <inv:number>
+     <typ:numberRequested>FAKTURA270001</typ:numberRequested>
+    </inv:number>
+    <inv:symVar>270001</inv:symVar>
+    <inv:date>2027-01-07</inv:date>
+    <inv:dateTax>2027-01-07</inv:dateTax>
+    <inv:dateAccounting>2027-01-07</inv:dateAccounting>
+    <inv:dateDue>2027-01-07</inv:dateDue>
+    <inv:text>Dlouhý popis služby Dlouhý popis služby Dlouhý popis služby Dlouhý popis služby Dlouhý popis služby Dlouhý popis služby Dlouhý popis služby Dlouhý popis služby Dlouhý popis služby Dlouhý popis služby Dlouhý popis služby Dlouhý popis služby </inv:text>
+    <inv:partnerIdentity>
+     <typ:address>
+      <typ:company>Žluťoučký kůň s.r.o.</typ:company>
+      <typ:street>Příčná 1234/5, 110 00 Praha 1</typ:street>
+      <typ:ico>27074358</typ:ico>
+      <typ:dic>CZ27074358</typ:dic>
+     </typ:address>
+    </inv:partnerIdentity>
+    <inv:note>EET odesláno z pokladny, POK b3a09b52-7c87-4014-a496-4c7a53cf9125-03</inv:note>
+   </inv:invoiceHeader>
+   <inv:invoiceSummary>
+    <inv:homeCurrency>
+     <typ:priceNone>0.00</typ:priceNone>
+     <typ:priceLow>50.00</typ:priceLow>
+     <typ:priceLowVAT>6.00</typ:priceLowVAT>
+     <typ:priceLowSum>56.00</typ:priceLowSum>
+     <typ:priceHigh>100.00</typ:priceHigh>
+     <typ:priceHighVAT>21.00</typ:priceHighVAT>
+     <typ:priceHighSum>121.00</typ:priceHighSum>
+    </inv:homeCurrency>
+   </inv:invoiceSummary>
+   <inv:EET>
+    <typ:stateEET>externally</typ:stateEET>
+   </inv:EET>
+  </inv:invoice>
+ </dat:dataPackItem>
+ <dat:dataPackItem version="2.0" id="FV270002">
+  <inv:invoice version="2.0">
+   <inv:invoiceHeader>
+    <inv:invoiceType>issuedInvoice</inv:invoiceType>
+    <inv:number>
+     <typ:numberRequested>FV270002</typ:numberRequested>
+    </inv:number>
+    <inv:symVar>270002</inv:symVar>
+    <inv:date>2027-01-08</inv:date>
+    <inv:dateTax>2027-01-08</inv:dateTax>
+    <inv:dateAccounting>2027-01-08</inv:dateAccounting>
+    <inv:dateDue>2027-01-08</inv:dateDue>
+    <inv:text>Konzultace</inv:text>
+   </inv:invoiceHeader>
+   <inv:invoiceSummary>
+    <inv:homeCurrency>
+     <typ:priceNone>0.00</typ:priceNone>
+     <typ:priceLow>50.00</typ:priceLow>
+     <typ:priceLowVAT>6.00</typ:priceLowVAT>
+     <typ:priceLowSum>56.00</typ:priceLowSum>
+     <typ:priceHigh>100.00</typ:priceHigh>
+     <typ:priceHighVAT>21.00</typ:priceHighVAT>
+     <typ:priceHighSum>121.00</typ:priceHighSum>
+    </inv:homeCurrency>
+   </inv:invoiceSummary>
+   <inv:EET>
+    <typ:stateEET>notEnter</typ:stateEET>
+   </inv:EET>
+  </inv:invoice>
+ </dat:dataPackItem>
+ <dat:dataPackItem version="2.0" id="PH270003">
+  <vch:voucher version="2.0">
+   <vch:voucherHeader>
+    <vch:voucherType>receipt</vch:voucherType>
+    <vch:number>
+     <typ:numberRequested>PH270003</typ:numberRequested>
+    </vch:number>
+    <vch:date>2027-01-09</vch:date>
+    <vch:datePayment>2027-01-09</vch:datePayment>
+    <vch:dateTax>2027-01-09</vch:dateTax>
+    <vch:text>Květiny</vch:text>
+    <vch:symPar>270003</vch:symPar>
+   </vch:voucherHeader>
+   <vch:voucherSummary>
+    <vch:homeCurrency>
+     <typ:priceNone>450.00</typ:priceNone>
+     <typ:priceLow>0.00</typ:priceLow>
+     <typ:priceLowVAT>0.00</typ:priceLowVAT>
+     <typ:priceLowSum>0.00</typ:priceLowSum>
+     <typ:priceHigh>0.00</typ:priceHigh>
+     <typ:priceHighVAT>0.00</typ:priceHighVAT>
+     <typ:priceHighSum>0.00</typ:priceHighSum>
+    </vch:homeCurrency>
+   </vch:voucherSummary>
+   <vch:EET>
+    <typ:stateEET>notEnter</typ:stateEET>
+   </vch:EET>
+  </vch:voucher>
+ </dat:dataPackItem>
+</dat:dataPack>

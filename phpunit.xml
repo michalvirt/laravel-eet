@@ -29,7 +29,11 @@
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
+        <env name="TWO_FACTOR_ENABLED" value="true"/>
         <env name="TWO_FACTOR_REQUIRED" value="true"/>
+        <env name="REGISTRATION_ENABLED" value="false"/>
+        <env name="APP_LOCALE" value="cs"/>
+        <env name="APP_FALLBACK_LOCALE" value="en"/>
         <env name="ICO_CHECK" value="true"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>

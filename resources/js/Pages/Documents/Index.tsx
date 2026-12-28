@@ -1,74 +1,53 @@
-import { router } from '@inertiajs/react';
-import { Button, List, ListItem, ListItemButton, ListItemText, Typography } from '@mui/material';
-import { useState } from 'react';
-import Layout from '../../Layout';
-import { useNotices } from '../../Notices';
-import { eetStatusLabel, paymentLabel } from '../../features/documents/labels';
+import { Alert } from '@mui/material';
+import LinkButton from '../../components/ui/LinkButton';
+import Page from '../../components/ui/Page';
+import PageHeader from '../../components/ui/PageHeader';
+import Pagination, { type Paginated } from '../../components/ui/Pagination';
+import type { DocumentSummary } from '../../features/documents/components/DocumentRow';
+import DocumentSearch, {
+    isSearching,
+    type DocumentFilters,
+} from '../../features/documents/components/DocumentSearch';
+import DocumentTable from '../../features/documents/components/DocumentTable';
 
-type Row = {
-    id: string;
-    document_number: string;
-    amount_due: string;
-    payment_method: string;
-    eet_status: string | null;
-    issued_at: string;
-};
-
-export default function Index({
-    documents,
-    unconfirmed,
-    eet,
-}: {
-    documents: { data: Row[] };
+type Props = {
+    documents: Paginated<DocumentSummary>;
+    filters: DocumentFilters;
     unconfirmed: number;
     eet: { endpoint: string; pending: number };
-}) {
-    const notices = useNotices();
-    const [sendingId, setSendingId] = useState<string | null>(null);
+    can_send_eet: boolean;
+};
 
-    async function sendOne(document: Row) {
-        const accepted = await notices.confirm({
-            title: 'Odeslat zprávu',
-            message: `Odeslat ${document.document_number} na ${eet.endpoint}?`,
-            confirmLabel: 'Odeslat',
-        });
-        if (!accepted) {
-            return;
-        }
-        setSendingId(document.id);
-        router.post(`/documents/${document.id}/send`, {}, { onFinish: () => setSendingId(null) });
-    }
+export default function Index({ documents, filters, unconfirmed, eet, can_send_eet: canSend }: Props) {
+    const searching = isSearching(filters);
+    const title = searching ? 'Nalezené doklady' : 'Dnešní doklady';
 
     return (
-        <Layout>
-            <Typography variant="h5">Dnešní doklady</Typography>
-            {unconfirmed > 0 && <Typography>Nepotvrzené QR platby starší než den: {unconfirmed}</Typography>}
-            <List>
-                {documents.data.map((document) => (
-                    <ListItem
-                        key={document.id}
-                        disablePadding
-                        secondaryAction={
-                            document.eet_status === 'sent' ||
-                            document.eet_status === 'not_applicable' ? undefined : (
-                                <Button
-                                    disabled={sendingId === document.id}
-                                    onClick={() => sendOne(document)}
-                                >
-                                    Odeslat
-                                </Button>
-                            )
-                        }
-                    >
-                        <ListItemButton onClick={() => router.visit(`/documents/${document.id}`)}>
-                            <ListItemText
-                                primary={`${document.document_number} · ${document.amount_due} Kč`}
-                                secondary={`${document.issued_at} · ${paymentLabel(document.payment_method)} · EET ${eetStatusLabel(document.eet_status)}`}
-                            />
-                        </ListItemButton>
-                    </ListItem>
-                ))}
-            </List>
-        </Layout>
+        <Page wide>
+            <PageHeader title={title} />
+            {unconfirmed > 0 && !filters.unconfirmed && (
+                <Alert
+                    severity="warning"
+                    sx={{ mb: 2 }}
+                    action={
+                        <LinkButton color="inherit" href="/documents?unconfirmed=1">
+                            Zobrazit
+                        </LinkButton>
+                    }
+                >
+                    Nepotvrzené QR platby starší než den: {unconfirmed}
+                </Alert>
+            )}
+            {/* Keyed so that the form follows the filters of the page it is on. */}
+            <DocumentSearch key={JSON.stringify(filters)} filters={filters} />
+            <DocumentTable
+                label={title}
+                empty={searching ? 'Nic nenalezeno.' : 'Dnes zatím žádný doklad.'}
+                documents={documents.data}
+                canSend={canSend}
+                endpoint={eet.endpoint}
+            />
+            <Pagination page={documents} />
+        </Page>
     );
 }

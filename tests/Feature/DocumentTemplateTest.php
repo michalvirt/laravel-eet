@@ -77,6 +77,34 @@ class DocumentTemplateTest extends TestCase
         $this->assertNotNull(DocumentTemplate::query()->withoutGlobalScope('company')->find($template->id));
     }
 
+    public function test_a_user_may_edit_a_company_template_but_another_company_may_not(): void
+    {
+        $first = $this->buildCompany(role: 'user');
+        $second = $this->buildCompany(ico: '00177041');
+        $template = DocumentTemplate::query()->create([
+            'company_id' => $first['company']->id, 'name' => 'Káva', 'payment_method' => 'cash', 'lines' => [],
+        ]);
+        $changes = [
+            'name' => 'Káva velká',
+            'payment_method' => 'cash',
+            'lines' => [['name' => 'Káva', 'quantity' => '1', 'unit' => 'ks', 'unit_price' => '70', 'vat_rate' => '21']],
+        ];
+
+        $this->actingAs($second['user'])
+            ->withSession($this->companySession($second['company']->id))
+            ->put('/document-templates/'.$template->id, $changes)
+            ->assertNotFound();
+
+        $this->actingAs($first['user'])
+            ->withSession($this->companySession($first['company']->id))
+            ->put('/document-templates/'.$template->id, $changes)
+            ->assertSessionHasNoErrors();
+
+        $template = DocumentTemplate::query()->withoutGlobalScope('company')->findOrFail($template->id);
+        $this->assertSame(['Káva velká', '70'], [$template->name, $template->lines[0]['unit_price']]);
+        $this->assertDatabaseHas('audit_logs', ['event' => 'document_template.updated']);
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -84,7 +112,7 @@ class DocumentTemplateTest extends TestCase
     {
         return [
             'active_company_id' => $companyId,
-            'active_role' => 'owner',
+            'active_role' => 'admin',
             'login_at' => now()->timestamp,
             'last_activity_at' => now()->timestamp,
         ];

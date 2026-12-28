@@ -28,6 +28,11 @@ class Company extends Model
         ];
     }
 
+    public function isArchived(): bool
+    {
+        return $this->archived_at !== null;
+    }
+
     public function users(): HasMany
     {
         return $this->hasMany(CompanyUser::class);

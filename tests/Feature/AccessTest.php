@@ -39,7 +39,7 @@ class AccessTest extends TestCase
 
     public function test_cashier_cannot_storno_or_open_certificates(): void
     {
-        $built = $this->buildCompany(role: 'cashier');
+        $built = $this->buildCompany(role: 'user');
         $document = app(CreateDocumentAction::class)->execute($built['company'], $built['user'], [
             'idempotency_key' => 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
             'payment_method' => 'cash',
@@ -54,12 +54,12 @@ class AccessTest extends TestCase
         ]);
 
         $this->actingAs($built['user'])
-            ->withSession($this->companySession($built['company']->id, 'cashier'))
+            ->withSession($this->companySession($built['company']->id, 'user'))
             ->post('/documents/'.$document->id.'/storno', ['refund_method' => 'cash'])
             ->assertForbidden();
 
         $this->actingAs($built['user'])
-            ->withSession($this->companySession($built['company']->id, 'cashier'))
+            ->withSession($this->companySession($built['company']->id, 'user'))
             ->get('/settings/certificates')
             ->assertForbidden();
     }
@@ -89,7 +89,7 @@ class AccessTest extends TestCase
 
     public function test_owner_can_skip_two_factor_when_it_is_disabled(): void
     {
-        config(['fortify.owner_required' => false]);
+        config(['fortify.two_factor_required' => false]);
         $built = $this->buildCompany();
         $built['user']->forceFill(['two_factor_confirmed_at' => null])->save();
 
@@ -99,10 +99,10 @@ class AccessTest extends TestCase
             ->assertOk();
     }
 
-    #[TestWith(['cashier', 901, 901, true])]
-    #[TestWith(['cashier', 0, 43201, true])]
-    #[TestWith(['owner', 3601, 3601, true])]
-    #[TestWith(['owner', 3600, 43201, false])]
+    #[TestWith(['user', 901, 901, true])]
+    #[TestWith(['user', 0, 43201, true])]
+    #[TestWith(['admin', 3601, 3601, true])]
+    #[TestWith(['admin', 3600, 43201, false])]
     public function test_limits_follow_the_active_company_role(string $role, int $idleSeconds, int $ageSeconds, bool $expired): void
     {
         $this->freezeTime();
@@ -125,7 +125,7 @@ class AccessTest extends TestCase
     /**
      * @return array<string, mixed>
      */
-    private function companySession(string $companyId, string $role = 'owner'): array
+    private function companySession(string $companyId, string $role = 'admin'): array
     {
         return [
             'active_company_id' => $companyId,
