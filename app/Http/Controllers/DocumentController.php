@@ -9,6 +9,7 @@ use App\Actions\Documents\CreateDocumentAction;
 use App\Actions\Documents\PresentPaymentQrAction;
 use App\Actions\Documents\StornoDocumentAction;
 use App\Domain\Eet\Eet2SubmissionService;
+use App\Domain\Eet\EetSendingSwitch;
 use App\Domain\Payments\PaymentMethod;
 use App\Domain\Pdf\DocumentPdfRenderer;
 use App\Domain\Vat\VatCalculator;
@@ -21,11 +22,13 @@ use App\Models\DocumentTemplate;
 use App\Models\EetDevice;
 use App\Models\EetSubmission;
 use App\Support\CompanyContext;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use InvalidArgumentException;
@@ -33,15 +36,14 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 class DocumentController extends Controller
 {
-    public function index(): Response
+    public function index(Request $request): Response
     {
-        $start = now('Europe/Prague')->startOfDay()->utc();
-        $end = now('Europe/Prague')->endOfDay()->utc();
-        $documents = Document::query()
+        $filters = $this->filters($request);
+        $documents = $this->listed($filters)
             ->with('submission:id,document_id,status,pok_code,deadline_at')
-            ->whereBetween('issued_at', [$start, $end])
             ->orderByDesc('issued_at')
             ->paginate(30)
+            ->withQueryString()
             ->through(fn (Document $document): array => [
                 'id' => $document->id,
                 'document_number' => $document->document_number,
@@ -50,58 +52,76 @@ class DocumentController extends Controller
                 'payment_status' => $document->payment_status,
                 'eet_status' => $document->submission?->status,
                 'pok_code' => $document->submission?->pok_code,
-                'issued_at' => $document->issued_at?->timezone('Europe/Prague')->format('H:i'),
+                // Today's documents need the time only, older ones the date as well.
+                'issued_at' => $document->issued_at?->timezone('Europe/Prague')->format(
+                    $document->issued_at->timezone('Europe/Prague')->isSameDay(now('Europe/Prague')) ? 'H:i' : 'j. n. Y H:i',
+                ),
             ]);
 
         return Inertia::render('Documents/Index', [
             'documents' => $documents,
+            'filters' => $filters,
             'unconfirmed' => Document::query()->whereHas('submission', fn ($query) => $query->where('status', 'awaiting_trigger')->where('created_at', '<', now()->subDay()))->count(),
             'eet' => [
                 'endpoint' => (string) config('eet.endpoint'),
-                'pending' => $this->pendingEetQuery()->count(),
+                'pending' => EetSubmission::query()->sendable()->count(),
             ],
+            'can_send_eet' => app(CompanyContext::class)->isAdmin(),
         ]);
     }
 
-    public function sendPending(Eet2SubmissionService $service): RedirectResponse
+    /**
+     * @return array{from: string, to: string, number: string, unconfirmed: bool}
+     */
+    private function filters(Request $request): array
     {
-        $this->authorize('create', Document::class);
-        $ids = $this->pendingEetQuery()->orderBy('created_at')->limit(10)->pluck('id');
-        $sent = 0;
-        $failed = 0;
+        $data = $request->validate([
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from'), 'after_or_equal:from')],
+            'number' => ['nullable', 'string', 'max:25', 'alpha_num:ascii'],
+            'unconfirmed' => ['nullable', 'boolean'],
+        ]);
 
-        foreach ($ids as $id) {
-            $service->attempt((string) $id, null, true);
-            $status = EetSubmission::query()->whereKey($id)->value('status');
-            if ($status === 'sent') {
-                $sent++;
-            } elseif ($status === 'failed') {
-                $failed++;
-            }
+        return [
+            'from' => (string) ($data['from'] ?? ''),
+            'to' => (string) ($data['to'] ?? ''),
+            'number' => (string) ($data['number'] ?? ''),
+            'unconfirmed' => (bool) ($data['unconfirmed'] ?? false),
+        ];
+    }
+
+    /**
+     * Without a search the list shows today; a search covers all dates.
+     *
+     * @param  array{from: string, to: string, number: string, unconfirmed: bool}  $filters
+     * @return Builder<Document>
+     */
+    private function listed(array $filters): Builder
+    {
+        $day = fn (string $date): CarbonImmutable => CarbonImmutable::createFromFormat('Y-m-d', $date, 'Europe/Prague');
+        $query = Document::query();
+
+        if ($filters === ['from' => '', 'to' => '', 'number' => '', 'unconfirmed' => false]) {
+            $today = CarbonImmutable::now('Europe/Prague');
+
+            return $query->whereBetween('issued_at', [$today->startOfDay()->utc(), $today->endOfDay()->utc()]);
         }
 
-        $left = $this->pendingEetQuery()->count();
-        AuditLog::record('eet.manual_send', null, [
-            'sent' => $sent,
-            'failed' => $failed,
-            'remaining' => $left,
-        ], app(CompanyContext::class)->id(), request()->user()?->id);
-
-        if ($ids->isEmpty()) {
-            return back()->with('success', 'Žádný doklad nečeká na odeslání.');
-        }
-
-        $message = "Odesláno {$sent}, chyb {$failed}.";
-        if ($left > 0) {
-            $message .= " Zbývá {$left}.";
-        }
-
-        return back()->with($failed > 0 && $sent === 0 ? 'error' : 'success', $message);
+        return $query
+            ->when($filters['from'], fn (Builder $query, string $from) => $query->where('issued_at', '>=', $day($from)->startOfDay()->utc()))
+            ->when($filters['to'], fn (Builder $query, string $to) => $query->where('issued_at', '<=', $day($to)->endOfDay()->utc()))
+            // Letters and digits only, so the value holds no LIKE wildcard.
+            ->when($filters['number'], fn (Builder $query, string $number) => $query->where('document_number', 'like', $number.'%'))
+            ->when($filters['unconfirmed'], fn (Builder $query) => $query->whereHas(
+                'submission',
+                fn (Builder $query) => $query->where('status', 'awaiting_trigger'),
+            ));
     }
 
     public function sendOne(Document $document, Eet2SubmissionService $service): RedirectResponse
     {
         $this->authorize('view', $document);
+        $this->authorize('manageEet', Company::query()->findOrFail($document->company_id));
         $submission = $document->submission;
         if ($submission === null) {
             return back()->withErrors(['eet' => 'Doklad nemá zprávu k odeslání.']);
@@ -122,7 +142,7 @@ class DocumentController extends Controller
             return back()->withErrors(['eet' => 'Odeslání právě probíhá.']);
         }
 
-        $service->attempt($submission->id, null, true);
+        $service->attempt($submission->id, true, request()->user()?->id, 'manual');
         $submission->refresh();
         AuditLog::record('eet.manual_send', $submission, [
             'document_number' => $document->document_number,
@@ -138,26 +158,15 @@ class DocumentController extends Controller
         return back()->withErrors(['eet' => 'Zprávu '.$document->document_number.' se nepodařilo odeslat.'.$detail]);
     }
 
-    /**
-     * @return Builder<EetSubmission>
-     */
-    private function pendingEetQuery(): Builder
-    {
-        return EetSubmission::query()->where(function (Builder $query): void {
-            $query->whereIn('status', ['pending_retry', 'failed'])
-                ->orWhere(function (Builder $query): void {
-                    $query->where('status', 'sending')->where('updated_at', '<', now()->subMinute());
-                });
-        });
-    }
-
     public function create(): Response
     {
         $company = Company::query()->findOrFail(app(CompanyContext::class)->id());
         $devices = EetDevice::query()->where('is_active', true)->get(['id', 'name', 'id_pokl']);
 
         return Inertia::render('Documents/Create', [
-            'company' => [
+            'can_enter_late' => app(CompanyContext::class)->isAdmin(),
+            'issuer' => [
+                'id' => $company->id,
                 'is_vat_payer' => $company->is_vat_payer,
                 'eet_enabled' => $company->eet_enabled,
             ],
@@ -228,17 +237,30 @@ class DocumentController extends Controller
     {
         $this->authorize('create', Document::class);
         $data = $this->validated($request);
+        if (filled($data['sold_at'] ?? null)) {
+            $this->authorize('createLate', Document::class);
+        }
         $company = Company::query()->findOrFail(app(CompanyContext::class)->id());
+        // The id only confirms what the form showed; it never chooses the company.
+        if ($data['company_id'] !== $company->id) {
+            throw ValidationException::withMessages([
+                'company' => 'Aktivní firma se mezitím změnila. Doklad nebyl vystaven, zkontrolujte firmu a vystavte ho znovu.',
+            ]);
+        }
         $document = $action->execute($company, $request->user(), $data);
 
-        return redirect()->route('documents.show', $document)->with('success', 'Doklad '.$document->document_number.' je vystavený.');
+        $waiting = $document->submission?->status === 'pending_retry' && ! app(EetSendingSwitch::class)->isEnabled($company->id)
+            ? ' Odesílání EET je vypnuté, tržba čeká ve frontě.'
+            : '';
+
+        return redirect()->route('documents.show', $document)->with('success', 'Doklad '.$document->document_number.' je vystavený.'.$waiting);
     }
 
     public function show(Document $document): Response
     {
         $this->authorize('view', $document);
         $document->load('submission', 'items');
-        $owner = app(CompanyContext::class)->isOwner();
+        $admin = app(CompanyContext::class)->isAdmin();
 
         return Inertia::render('Documents/Show', [
             'document' => [
@@ -248,7 +270,11 @@ class DocumentController extends Controller
                 'payment_method' => $document->payment_method,
                 'payment_status' => $document->payment_status,
                 'is_contact_payment' => $document->is_contact_payment,
+                'sold_at' => $document->is_late_entry
+                    ? CarbonImmutable::parse($document->render_data['sold_at'])->timezone('Europe/Prague')->format('j. n. Y H:i')
+                    : null,
                 'customer_name' => $document->customer_name,
+                'customer_email' => $document->customer_email,
                 'lines' => $document->items->map(fn ($item): array => [
                     'name' => $item->name,
                     'quantity' => $item->quantity,
@@ -257,8 +283,9 @@ class DocumentController extends Controller
                 'eet' => [
                     'status' => $document->submission?->status,
                     'pok_code' => $document->submission?->pok_code,
+                    'late' => $document->submission?->isLate() ?? false,
                     'sale_at' => $document->submission?->sale_at?->timezone('Europe/Prague')->toDateTimeString(),
-                    'certificate' => $owner ? [
+                    'certificate' => $admin ? [
                         'serial' => $document->submission?->registered_cert_serial,
                         'fingerprint' => $document->submission?->registered_cert_fingerprint_sha256
                             ? substr((string) $document->submission->registered_cert_fingerprint_sha256, 0, 12)
@@ -266,7 +293,8 @@ class DocumentController extends Controller
                     ] : null,
                 ],
             ],
-            'can_storno' => $owner && $document->type !== 'storno',
+            'can_storno' => $admin && $document->type !== 'storno',
+            'can_send_eet' => $admin,
         ]);
     }
 
@@ -283,7 +311,9 @@ class DocumentController extends Controller
         $this->authorize('confirmPayment', $document);
         $action->execute($document, $request->user());
 
-        return back()->with('success', 'Platba je potvrzená a tržba odchází do EET.');
+        return back()->with('success', app(EetSendingSwitch::class)->isEnabled($document->company_id)
+            ? 'Platba je zaznamenaná a tržba odchází do EET.'
+            : 'Platba je zaznamenaná. Odesílání EET je vypnuté, tržba čeká ve frontě.');
     }
 
     public function storno(Request $request, Document $document, StornoDocumentAction $action): RedirectResponse
@@ -300,7 +330,8 @@ class DocumentController extends Controller
     public function pdf(Request $request, Document $document, DocumentPdfRenderer $renderer, PresentPaymentQrAction $present): HttpResponse
     {
         $this->authorize('view', $document);
-        $includeQr = $request->boolean('present') && $document->payment_method === 'bank_transfer';
+        // A storno or a late entry of a transfer has nothing left to pay.
+        $includeQr = $request->boolean('present') && $document->payment_method === 'bank_transfer' && filled($document->spayd_string);
         if ($includeQr) {
             $present->execute($document, $request->user(), 'pdf');
             $document->refresh();
@@ -335,6 +366,8 @@ class DocumentController extends Controller
     {
         return $request->validate([
             'idempotency_key' => ['required', 'uuid'],
+            'company_id' => ['required', 'uuid'],
+            'sold_at' => ['nullable', 'date_format:Y-m-d\TH:i'],
             'payment_method' => ['required', Rule::in(PaymentMethod::cases())],
             'is_contact_payment' => ['boolean'],
             'eet_device_id' => ['nullable', 'uuid'],

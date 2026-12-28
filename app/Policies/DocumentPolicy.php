@@ -20,9 +20,17 @@ class DocumentPolicy
         return app(CompanyContext::class)->id() !== null;
     }
 
+    /**
+     * Entering a sale after the fact sets the time reported to EET.
+     */
+    public function createLate(User $user): bool
+    {
+        return app(CompanyContext::class)->id() !== null && app(CompanyContext::class)->isAdmin();
+    }
+
     public function storno(User $user, Document $document): bool
     {
-        return $this->belongs($document) && app(CompanyContext::class)->isOwner();
+        return $this->belongs($document) && app(CompanyContext::class)->isAdmin();
     }
 
     public function email(User $user, Document $document): bool

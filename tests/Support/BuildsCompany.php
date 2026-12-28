@@ -18,7 +18,7 @@ trait BuildsCompany
     /**
      * @return array{user: User, company: Company, device: EetDevice}
      */
-    protected function buildCompany(string $role = 'owner', bool $eet = true, string $ico = '27074358'): array
+    protected function buildCompany(string $role = 'admin', bool $eet = true, string $ico = '27074358'): array
     {
         $user = User::factory()->create([
             'two_factor_confirmed_at' => now(),

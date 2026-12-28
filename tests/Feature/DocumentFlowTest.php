@@ -119,7 +119,7 @@ class DocumentFlowTest extends TestCase
 
         $this->actingAs($user)
             ->withSession($this->companySession($company->id))
-            ->post('/documents/send-pending')
+            ->post('/eet/queue/send')
             ->assertRedirect();
 
         $this->assertSame('sent', $cash->submission->fresh()->status);
@@ -224,6 +224,14 @@ class DocumentFlowTest extends TestCase
         $this->assertSame('-123.00', $storno->amount_due);
         $this->assertSame('-123.00', $storno->render_data['lines'][0]['unit_price']);
         $this->assertSame('-123.00', $storno->render_data['lines'][0]['total_with_vat']);
+        $this->assertSame(
+            [['rate' => '21.00', 'base' => '-101.65', 'vat' => '-21.35', 'gross' => '-123.00']],
+            $storno->render_data['breakdown'],
+        );
+        $this->assertStringContainsString(
+            'základ -101.65, DPH -21.35',
+            view('receipts::v1.receipt', ['data' => [...$storno->render_data, 'include_qr' => false]])->render(),
+        );
     }
 
     public function test_playground_accepts_a_confirmation_marked_as_test(): void
@@ -240,7 +248,7 @@ class DocumentFlowTest extends TestCase
 
     public function test_production_rejects_a_confirmation_marked_as_test(): void
     {
-        config(['eet.environment' => 'production', 'eet.verify_tls' => true]);
+        config(['eet.environment' => 'production', 'eet.verify_tls' => true, 'eet.endpoint' => 'https://trzbyeet.gov.cz/eet/services/EETServiceSOAP/v4']);
         ['user' => $user, 'company' => $company, 'device' => $device] = $this->buildCompany();
         app(FakeEetTransport::class)->mode = 'test_flag';
 
@@ -277,6 +285,40 @@ class DocumentFlowTest extends TestCase
         $this->assertNotSame($first->document_number, $second->document_number);
     }
 
+    public function test_receipt_can_be_queued_for_email_and_is_limited_per_document(): void
+    {
+        ['user' => $user, 'company' => $company] = $this->buildCompany(eet: false);
+        $document = app(CreateDocumentAction::class)->execute($company, $user, $this->payload('', key: 'mail'));
+        Queue::fake();
+        $this->actingAs($user)->withSession($this->companySession($company->id));
+
+        foreach (range(1, 5) as $attempt) {
+            $this->post("/documents/{$document->id}/email", ['customer_email' => 'customer@example.test'])->assertRedirect();
+        }
+
+        $this->post("/documents/{$document->id}/email", ['customer_email' => 'customer@example.test'])->assertTooManyRequests();
+    }
+
+    /**
+     * MariaDB deadlocks if anything is locked before the numbering series. SQLite
+     * cannot show that, so the order of the statements is checked instead.
+     */
+    public function test_issuing_locks_the_series_before_looking_for_a_repeat(): void
+    {
+        ['user' => $user, 'company' => $company, 'device' => $device] = $this->buildCompany();
+        $level = DB::transactionLevel();
+        $tables = [];
+        DB::listen(function ($query) use (&$tables, $level): void {
+            if (DB::transactionLevel() > $level && preg_match('/^select .* from "([a-z_]+)"/', $query->sql, $match)) {
+                $tables[] = $match[1];
+            }
+        });
+
+        app(CreateDocumentAction::class)->execute($company, $user, $this->payload($device->id, key: 'order'));
+
+        $this->assertSame(['document_series', 'documents'], array_slice($tables, 0, 2));
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -284,7 +326,7 @@ class DocumentFlowTest extends TestCase
     {
         return [
             'active_company_id' => $companyId,
-            'active_role' => 'owner',
+            'active_role' => 'admin',
             'login_at' => now()->timestamp,
             'last_activity_at' => now()->timestamp,
         ];

@@ -36,7 +36,11 @@ export const test = base.extend<{ app: App }>({
                 QUEUE_CONNECTION: 'sync',
                 MAIL_MAILER: 'array',
                 LOG_CHANNEL: 'single',
+                TWO_FACTOR_ENABLED: 'true',
                 TWO_FACTOR_REQUIRED: 'true',
+                REGISTRATION_ENABLED: 'false',
+                APP_LOCALE: 'cs',
+                APP_FALLBACK_LOCALE: 'en',
                 INERTIA_SSR_ENABLED: 'false',
             };
             const credentials: Credentials = JSON.parse(
@@ -87,17 +91,32 @@ export const test = base.extend<{ app: App }>({
 
 export { expect };
 
-export async function login(page: Page, app: App, role: 'owner' | 'cashier') {
+export async function login(page: Page, app: App, role: 'admin' | 'user') {
     await page.goto('/documents');
     await expect(page.getByRole('heading', { name: 'Přihlášení' })).toBeVisible();
     await page.getByLabel('E-mail', { exact: true }).fill(`${role}@example.test`);
     await page.getByLabel('Heslo').fill(app.password);
     await page.getByRole('button', { name: 'Přihlásit' }).click();
-    if (role === 'owner') {
+    if (role === 'admin') {
         await page.getByLabel('Kód z aplikace').fill(app.code);
         await page.getByRole('button', { name: 'Ověřit' }).click();
     }
+    await chooseCompany(page, 'Pražská kavárna');
+}
+
+export async function chooseCompany(page: Page, name: string) {
+    await expect(page.getByRole('heading', { name: 'Výběr firmy' })).toBeVisible();
+    await page.getByRole('article', { name }).getByRole('button', { name: 'Vybrat' }).click();
     await expect(page.getByRole('heading', { name: 'Dnešní doklady' })).toBeVisible();
+}
+
+/** Opens the navigation menu and returns it. */
+export async function openMenu(page: Page) {
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    const menu = page.getByRole('navigation', { name: 'Účet' });
+    await expect(menu).toBeVisible();
+
+    return menu;
 }
 
 export async function startReceipt(page: Page, item: string, quantity: string, price: string) {

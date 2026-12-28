@@ -1,21 +1,14 @@
-import { Typography } from '@mui/material';
-import Layout from '../../Layout';
+import Page from '../../components/ui/Page';
+import PageHeader from '../../components/ui/PageHeader';
+import Pagination, { type Paginated } from '../../components/ui/Pagination';
+import AuditTable, { type AuditEntry } from '../../features/audit/components/AuditTable';
 
-type Log = { id: string; event: string; created_at: string; process: string | null; message: string | null };
-
-export default function Index({ logs }: { logs: { data: Log[] } }) {
+export default function Index({ logs }: { logs: Paginated<AuditEntry> }) {
     return (
-        <Layout>
-            <Typography variant="h5" sx={{ mb: 2 }}>
-                Audit
-            </Typography>
-            {logs.data.map((log) => (
-                <Typography key={log.id} sx={{ mb: 1 }}>
-                    {log.created_at} · {log.event}
-                    {log.process ? ` · ${log.process}` : ''}
-                    {log.message ? ` · ${log.message}` : ''}
-                </Typography>
-            ))}
-        </Layout>
+        <Page wide>
+            <PageHeader title="Protokol událostí" />
+            <AuditTable entries={logs.data} />
+            <Pagination page={logs} />
+        </Page>
     );
 }

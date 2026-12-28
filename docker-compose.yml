@@ -8,7 +8,7 @@ x-runtime: &runtime
     APP_DEBUG: "false"
     APP_KEY: ${APP_KEY:?Set a persistent application encryption key}
     DB_CONNECTION: mariadb
-    DB_HOST: mariadb
+    DB_HOST: pokladna-db
     DB_PORT: 3306
     DB_DATABASE: ${DB_DATABASE:-pokladna}
     DB_USERNAME: ${DB_USERNAME:-pokladna}
@@ -22,26 +22,21 @@ x-runtime: &runtime
     - app_storage:/var/www/html/storage
 
 services:
-  migrate:
+  app:
     <<: *runtime
-    user: www-data
-    command: ["php", "artisan", "migrate", "--force"]
+    restart: unless-stopped
+    # The entrypoint migrates the database before the web server starts.
     depends_on:
       mariadb:
         condition: service_healthy
-    networks: [internal]
-
-  app:
-    <<: *runtime
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
     networks:
-      - internal
-      - proxy
+      internal:
+      proxy:
+        # The host name to enter in Nginx Proxy Manager; "app" could clash with another stack.
+        aliases: [pokladna]
     healthcheck:
       test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8080/up')===false?1:0);"]
-      start_period: 40s
+      start_period: 5m
       interval: 10s
       retries: 5
 
@@ -60,21 +55,28 @@ services:
     <<: *runtime
     user: www-data
     command: ["php", "artisan", "schedule:work"]
+    restart: unless-stopped
     depends_on:
       app:
         condition: service_healthy
     networks: [internal, egress]
 
   mariadb:
-    image: mariadb:11.8
+    image: mariadb:13
+    restart: unless-stopped
     environment:
       MARIADB_DATABASE: ${DB_DATABASE:-pokladna}
       MARIADB_USER: ${DB_USERNAME:-pokladna}
       MARIADB_PASSWORD: ${DB_PASSWORD:?Set the database password}
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set the MariaDB root password}
+      # Upgrades the system tables after a newer image is pulled.
+      MARIADB_AUTO_UPGRADE: "1"
     volumes:
       - mariadb_data:/var/lib/mysql
-    networks: [internal]
+    networks:
+      internal:
+        # Also reached from the app, which shares a network with other stacks.
+        aliases: [pokladna-db]
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
@@ -89,4 +91,6 @@ networks:
   internal:
     internal: true
   proxy:
-    name: proxy
+    # The existing network of Nginx Proxy Manager.
+    external: true
+    name: ${PROXY_NETWORK:-proxy}

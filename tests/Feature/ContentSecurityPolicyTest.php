@@ -19,6 +19,8 @@ class ContentSecurityPolicyTest extends TestCase
         $this->assertNotEmpty($matches[1] ?? null);
         $this->assertStringContainsString('nonce="'.$matches[1].'"', $response->getContent());
         $this->assertStringNotContainsString('[::1]', $csp);
+        // "Back" after an in-app visit relies on the referrer; other origins get none.
+        $this->assertSame('same-origin', $response->headers->get('Referrer-Policy'));
     }
 
     public function test_local_vite_dev_server_is_allowed(): void

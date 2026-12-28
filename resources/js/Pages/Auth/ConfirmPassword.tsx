@@ -1,33 +1,28 @@
 import { useForm } from '@inertiajs/react';
-import { Button, Stack, TextField, Typography } from '@mui/material';
-import Layout from '../../Layout';
+import FormField from '../../components/ui/FormField';
+import Page from '../../components/ui/Page';
+import PageHeader from '../../components/ui/PageHeader';
+import AuthForm from '../../features/auth/components/AuthForm';
 
 export default function ConfirmPassword() {
     const form = useForm({ password: '' });
 
     return (
-        <Layout>
-            <Typography variant="h5" sx={{ mb: 2 }}>
-                Potvrďte heslo
-            </Typography>
-            <Stack
-                component="form"
-                spacing={2}
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    form.post('/user/confirm-password');
-                }}
+        <Page>
+            <PageHeader title="Potvrďte heslo" />
+            <AuthForm
+                submit="Pokračovat"
+                processing={form.processing}
+                onSubmit={() => form.post('/user/confirm-password')}
             >
-                <TextField
-                    type="password"
+                <FormField
+                    form={form}
+                    name="password"
                     label="Heslo"
-                    value={form.data.password}
-                    onChange={(event) => form.setData('password', event.target.value)}
+                    type="password"
+                    autoComplete="current-password"
                 />
-                <Button type="submit" variant="contained">
-                    Pokračovat
-                </Button>
-            </Stack>
-        </Layout>
+            </AuthForm>
+        </Page>
     );
 }

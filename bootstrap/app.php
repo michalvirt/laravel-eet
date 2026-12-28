@@ -2,8 +2,9 @@
 
 use App\Http\Middleware\EnforceSessionLimits;
 use App\Http\Middleware\EnsureCompany;
+use App\Http\Middleware\EnsurePasswordChanged;
 use App\Http\Middleware\HandleInertiaRequests;
-use App\Http\Middleware\RequireOwnerTwoFactor;
+use App\Http\Middleware\RequireAdminTwoFactor;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -21,12 +22,13 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustProxies(at: '127.0.0.1');
         $middleware->trustHosts(at: ['localhost', '127.0.0.1'], subdomains: false);
         $middleware->web(append: [
+            EnsurePasswordChanged::class,
             HandleInertiaRequests::class,
         ]);
         $middleware->prepend(SecurityHeaders::class);
         $middleware->alias([
             'company' => EnsureCompany::class,
-            'owner.2fa' => RequireOwnerTwoFactor::class,
+            'admin.2fa' => RequireAdminTwoFactor::class,
             'session.limits' => EnforceSessionLimits::class,
         ]);
         $middleware->prependToPriorityList(

@@ -1,54 +1,281 @@
-# Od založení firmy po export pro účetní
+# Pracovní postupy
 
-[English](../en/process-flows.md) · [Úvod](../../README.md) · [Backend a obnova](backend.md) · [HTTP rozhraní](http-api.md)
+[English](../en/process-flows.md) · [Úvod](../../README.md) · [Backend](backend.md) · [Nasazení](deployment.md) · [HTTP rozhraní](http-api.md)
 
-## 1. Připravit pokladnu (vlastník)
+1. [Přihlášení](#1-přihlášení)
+2. [Pozvánka](#2-pozvánka)
+3. [Výběr a přepínání firmy](#3-výběr-a-přepínání-firmy)
+4. [Příprava pokladny](#4-příprava-pokladny)
+5. [Hotovostní prodej](#5-hotovostní-prodej)
+6. [QR platba](#6-qr-platba)
+7. [Tisk, sdílení a e-mail](#7-tisk-sdílení-a-e-mail)
+8. [Odeslání do EET a opakování](#8-odeslání-do-eet-a-opakování)
+9. [Vypnuté odesílání](#9-vypnuté-odesílání)
+10. [Storno](#10-storno)
+11. [Export pro účetní](#11-export-pro-účetní)
+12. [Známá omezení](#12-známá-omezení)
 
-1. Zaregistrujte se nebo se přihlaste přes Fortify. Pokud je to vyžadováno, potvrďte heslo, naskenujte QR do ověřovací aplikace, bezpečně si uložte záložní kódy a potvrďte TOTP. Samotný účet nedává přístup k firmě; rozhoduje členství.
-2. Ve **Firmy → Nová firma** zadejte IČO. ARES údaje jen předvyplňuje: zkontrolujte název, sídlo, plátcovství, DIČ a EIČ nebo je zadejte ručně. `AresClient` normalizuje identifikátor, volá pevnou adresu s timeouty, bez přesměrování a s omezením velikosti odpovědi. Nalezený výsledek ukládá do cache na den, 404 na hodinu; po opakovaných chybách spojení/serveru volání krátce pozastaví. Podnikající fyzickou osobu (forma 100–108) **lze** načíst. Její DIČ/EIČ může identifikovat jednotlivce; nekopírujte ho do požadavků na podporu. Potvrďte rozsah v1; `CompanyController` založí členství vlastníka a vybere novou firmu.
-3. Ve **Firma** nastavte plátcovství, EIČ, IBAN, šířku/patičku účtenky a evidenci. Běžné právnické osobě se EIČ navrhne jako `CZ` + IČO; u fyzické osoby může vycházet z odpovídajícího DIČ nebo být výslovně zadáno. Změna IBAN či předaného EIČ vyžaduje současné heslo vlastníka. Bez EET vytvořte aktivní řadu `cash`/`transfer` pro aktuální rok podle Prahy; zařízení ani certifikát nepotřebujete.
-4. Pro EET nahrajte v **Certifikáty** odpovídající neexpirovaný PKCS#12 a heslo. Kontrola načte certifikát a soukromý klíč, sériové číslo, platnost, SHA-256 a EIČ subjektu. Obsah i heslo se v modelu šifrují a nevracejí na stránku. Založte jednotku → zařízení s certifikátem → letošní řadu přidělenou zařízení. Při zapnuté EET musí mít firma aktivní zařízení, jednotku a použitelný odpovídající certifikát **i pro nekontaktní převod**. Přechod roku je ruční: připravte nový prefix a vypněte zastaralou řadu.
-5. Přepnout lze na firmu s vlastním členstvím; aplikace obnoví ID relace a zruší výběr zařízení. Vlastník může archivovat nebo smazat. Archivace nastaví `archived_at`, nezamkne zápisy. Firmu s doklady nelze smazat; u prázdné firmy se odstraní závislé nastavení a členství, auditní záznamy se od firmy odpojí.
+## 1. Přihlášení
 
-## 2. Vystavit prodej (pokladní nebo vlastník)
+```mermaid
+flowchart TD
+  console["app:create-admin nebo pozvánka"] --> signin["Přihlášení e-mailem a heslem"]
+  signin --> ok{"Heslo platí?"}
+  ok -- ne --> signin
+  ok -- ano --> twofa{"Zapnuté 2FA u účtu?"}
+  twofa -- ano --> code["Kód z aplikace nebo záložní kód"]
+  twofa -- ne --> temp{"Dočasné heslo?"}
+  code --> temp
+  temp -- ano --> change["Povinná změna hesla"]
+  temp -- ne --> member{"Má firmu?"}
+  change --> member
+  member -- ano --> select["Výběr firmy"]
+  member -- ne --> founder{"Smí zakládat firmy?"}
+  founder -- ano --> create["Nová firma"]
+  founder -- ne --> noaccess["Nemáte přístup k žádné firmě"]
+```
 
-Ve **Vystavit** lze načíst firemní šablonu, zvolit hotovost nebo převod/kontakt a vyplnit položky. Náhled volá `VatCalculator` a nerezervuje číslo. Šablona je společná v rámci firmy a jejím uložením nevzniká doklad. Při opakování **téhož** prodeje zachovejte `idempotency_key`. U existujícího klíče se vrátí původní doklad, obsah nového požadavku se s ním neporovnává. Pro nový prodej použijte nový klíč.
+- Po 5 neúspěšných pokusech na účet (30 na IP) za 15 minut se přihlášení dočasně zablokuje.
+- Registrace z přihlašovací stránky a 2FA existují jen se zapnutými přepínači (`REGISTRATION_ENABLED`, `TWO_FACTOR_ENABLED`); oba jsou ve výchozím stavu vypnuté.
+- Obnova hesla přes **Zapomenuté heslo** zruší i dočasné heslo.
+- Nečinnost odhlásí uživatele po 15 minutách (nejpozději po 12 hodinách), administrátora po 60 minutách.
 
-`WholeCrownConstraint` vyžaduje celé Kč u **jednotkové ceny i součtu řádku**, ne celé množství: `0,5 × 100` projde, `0,5 × 99` ne. Množství nesmí být nula, absolutní hodnota nejvýše 1 000 000. Záporné řádky jsou slevy; součet za sazbu nesmí být záporný a běžný doklad musí mít alespoň 1 Kč. K úhradě je hrubý součet, bez dalšího hotovostního zaokrouhlení. U plátce se částky s daní seskupí podle sazby 21 %, 12 %, 0 %. Daň se vypočítá z hrubé částky skupiny, zaokrouhlí na haléře způsobem half-up a zbytek se přiřadí poslednímu řádku skupiny. Například 121 Kč při 21 % → základ 100 Kč, DPH 21 Kč. Neplátce → `non_vat`, daň nula. U plátce je 10 000 Kč ještě `simplified`; **nad** 10 000 Kč → `standard`, musí být jméno **i** adresa odběratele.
+## 2. Pozvánka
 
-`CreateDocumentAction` v transakci zamkne aktivní řadu, spojí prefix s pořadím doplněným nejméně na čtyři číslice, posune čítač, uloží položky, snímek dodavatele/odběratele a tisku s hashem a vytvoří záznam EET. Čas `issued_at` je UTC, DUZP a denní přehled odpovídají Praze. Převod vyžaduje platný IBAN: `SpaydBuilder` vytvoří SPAYD v Kč s částkou, variabilním symbolem z čísla dokladu (nejvýše deset číslic) a očištěnou zprávou. Platbu v bance nevykoná.
+```mermaid
+sequenceDiagram
+  actor A as Administrátor
+  participant P as Aplikace
+  participant W as Worker
+  actor U as Pozvaný
+  A->>P: jméno, e-mail, role
+  alt nový účet nebo vypršelé dočasné heslo
+    P->>W: šifrovaný e-mail s dočasným heslem
+    W->>U: pozvánka, heslo platí 48 h
+    U->>P: přihlášení dočasným heslem
+    P->>U: povinná změna hesla
+  else existující účet
+    P->>W: oznámení o novém přístupu
+    W->>U: přihlaste se svým heslem
+  end
+```
 
-| Prodej | Po uložení | Co následuje |
-|---|---|---|
-| Hotovost, EET zapnutá | `paid`, `sale_at` při vystavení, `pending_retry`, lhůta 48 h | **První pokus přímo** po transakci. Timeout neruší vystavený doklad; opakování ve vhodný čas zajistí plánovač a worker. |
-| Kontaktní převod, EET zapnutá | `awaiting`, `awaiting_trigger`; bez času tržby a lhůty | Obsluha nezávisle ověří přijetí peněz a stiskne **Platba přijata**. Podmíněný zápis pod zámkem uloží `paid`, serverový `sale_at`, lhůtu +48 h, `pending_retry`, identitu obsluhy; po commitu zařadí `eet`. Další potvrzení novou úlohu nepřidá. |
-| Vzdálený/nekontaktní převod nebo vypnutá EET | `not_applicable`; hotovost zaplacena, převod čeká | Nic se fiskálně neodesílá. Akce potvrzení mění jen `awaiting_trigger`, neslouží k obecnému označení převodu za zaplacený. Není integrace s bankovním výpisem/webhookem ani platba kartou. |
+Heslo se nezapisuje do auditu ani do stránky. Administrátor může pozvánku poslat znovu (vznikne nové heslo), dokud se pozvaný nepřihlásil. Změnou hesla skončí ostatní relace účtu. Roli lze změnit a přístup odebrat; firma musí mít vždy alespoň jednoho administrátora. S `MAIL_MAILER=log` produkce pozvánku odmítne.
 
-## 3. Ukázat QR, tisknout nebo poslat poštou (pokladní nebo vlastník)
+## 3. Výběr a přepínání firmy
 
-- Zobrazení platebního QR zaznamená první/poslední čas, první obsluhu a kanál (`screen`, `pdf`, `email`) i počet zobrazení; odpověď pro obrazovku obsahuje SPAYD a SVG. **Zobrazení nepotvrzuje platbu** a nespouští lhůtu EET. Opakované otevření prezentačního PDF může počet zvýšit.
-- `DocumentPdfRenderer` používá snímek dokladu a místní šablonu Blade/DomPDF v1, 58/80 mm, bez vzdálených zdrojů. Běžné PDF platební údaje neukáže; `?present=1` pro převod zaznamená prezentaci. **Prezentační PDF v1 tiskne popisek QR platby a variabilní symbol, nikoli skenovatelný obrázek QR**; ten je na obrazovce. Hash prvního PDF zůstává, další vykreslení ale přepíše stejnou cestu. `ARCHIVE_PDF=false` → privátní `cache/pdf`; `true` → `archive/{company_id}`. Doby uchování v konfiguraci samy neprovádějí mazání ani nezaručují zákonnou archivaci.
-- `POST …/email` zařadí `SendDocumentEmailJob` do `mail`, nepotvrzuje doručení. Zadanou adresu uloží jen tehdy, nebyla-li již u dokladu; úloha použije uloženou adresu, přiloží PDF a u převodu se SPAYD zaznamená prezentaci. Hláška o zařazení nedokládá doručení SMTP, přijetí peněz ani odeslání do EET.
+```mermaid
+flowchart TD
+  signin["Přihlášení"] --> select["Výběr firmy, výchozí nahoře"]
+  select --> work["Doklady vybrané firmy"]
+  work --> switch["Přepínač v horní liště"]
+  switch --> draft{"Rozepsaný doklad?"}
+  draft -- ano --> confirm["Potvrdit zahození"]
+  draft -- ne --> work
+  confirm --> work
+```
 
-## 4. Odeslat, zkontrolovat a opakovat (aplikace, worker, plánovač, obsluha)
+- Po **každém** přihlášení je první obrazovka `/companies/select`; do té doby na ni firemní stránky přesměrují.
+- Výchozí firmu si uživatel nastaví nebo zruší na téže obrazovce. Archivací, smazáním nebo odebráním z firmy se zruší.
+- Přepínač nabízí nearchivované firmy. Ze stránky **Vystavit** na ní zůstane s prázdným formulářem.
+- Ochrana proti záměně: doklad posílá `company_id` formuláře a ostatní změny hlavičku `X-Company-Id`. Server je jen porovná s aktivní firmou a při neshodě nic neprovede, typicky po přepnutí v druhé záložce.
 
-`Eet2SubmissionService` zamkne záznam připravený k pokusu, změní stav na `sending`, poté sestaví XML `Trzba` schématu v4 (místní XSD, kontrola polí a velikosti). Každý pokus má nové UUID v4, `prvni_zaslani` závisí na počtu dosavadních pokusů. `EetSigner` podepíše tělo SOAP pomocí RSA-SHA256/WS-Security. `HttpEetTransport` odešle na `EET_ENDPOINT` přes TLS. Přečte `pok`, `kod`, `test` a text chyby. Potvrzený výsledek + POK + příznak platného podpisu → `sent` s odkazem na pokus a certifikát. Testovací potvrzení je přípustné v playgroundu, ne v produkci.
+## 4. Příprava pokladny
 
-**Podstatné omezení:** živý parser nastaví `signatureValid: true`; kryptograficky nepotvrzuje podpis odpovědi. Podpis odchozí zprávy, úspěšný test podpisu, HTTP 200 ani nulový návratový kód canary nejsou důkazem pravosti odpovědi správce daně. Před fiskálním použitím ověřte konkrétní adresu, řetězec důvěry a integraci nezávisle.
+1. První administrátor vznikne příkazem `app:create-admin` (nebo registrací, je-li zapnutá).
+2. **Nová firma:** zadejte IČO. ARES údaje jen předvyplňuje: zkontrolujte název, sídlo, plátcovství, DIČ a EIČ. `AresClient` volá pevnou adresu s timeouty, bez přesměrování a s omezením velikosti; nález ukládá do cache na den, „nenalezeno“ na hodinu a po opakovaných chybách volání krátce pozastaví. DIČ a EIČ fyzické osoby může identifikovat jednotlivce; nekopírujte je do žádostí o podporu.
+3. **Nastavení firmy:** plátcovství, EIČ, IBAN, šířka a patička účtenky, evidence tržeb. Změna IBAN nebo EIČ vyžaduje současné heslo.
+4. **Certifikáty:** nahrajte platný PKCS#12 s heslem; EIČ v certifikátu musí odpovídat firmě. Obsah i heslo se ukládají šifrovaně.
+5. **Nastavení účetních řad:** evidenční jednotka → pokladní zařízení s certifikátem → řady pro aktuální rok (`cash`, `transfer`). Bez evidence tržeb stačí řady. Přechod roku je ruční.
+6. **Uživatelé:** pozvěte obsluhu.
+
+Archivovat lze firmu s doklady, jen když nemá neodeslanou ani nepotvrzenou tržbu. Na archivovanou firmu se nelze přepnout ani v ní nic měnit. Smazat lze jen firmu bez dokladů.
+
+## 5. Hotovostní prodej
+
+```mermaid
+flowchart TD
+  form["Vystavit: šablona, položky, náhled"] --> send["Odeslání s klíčem opakování"]
+  send --> dup{"Klíč už existuje?"}
+  dup -- ano --> show["Zobrazit původní doklad"]
+  dup -- ne --> tx["Transakce: číslo z řady, doklad, položky, záznam EET"]
+  tx --> need{"Evidence zapnutá?"}
+  need -- ne --> na["not_applicable"]
+  need -- ano --> first["První pokus hned"]
+  first --> result["sent, pending_retry nebo failed"]
+  na --> show
+  result --> show
+```
+
+- Náhled (`VatCalculator`) číslo nerezervuje. Při opakování **téhož** prodeje zůstává `idempotency_key` a vrátí se původní doklad; obsah se neporovnává.
+- Jednotková cena i součet řádku musí být v celých korunách (`0,5 × 100` projde, `0,5 × 99` ne). Záporné řádky jsou slevy; součet za sazbu nesmí být záporný a doklad musí mít alespoň 1 Kč.
+- U plátce se částky s DPH seskupí podle sazby 21, 12 a 0 %; daň se počítá ze skupiny (half-up) a zbytek dostane poslední řádek. Nad 10 000 Kč je povinné jméno a adresa odběratele.
+- Vypršení času při prvním pokusu vystavený doklad neruší.
+
+### Dodatečný zápis prodeje
+
+```mermaid
+flowchart TD
+  outage["Prodej během výpadku"] --> admin["Administrátor: Vystavit, Dodatečný zápis"]
+  admin --> time["Skutečný čas prodeje a potvrzení"]
+  time --> valid{"Čas platný?"}
+  valid -- ne --> error["Chyba u pole, nic se nevystaví"]
+  valid -- ano --> doc["Doklad s datem plnění podle prodeje"]
+  doc --> send["Hned odeslat do EET s původním časem"]
+```
+
+- Jen administrátor, jen hotovost nebo kontaktní platba (ta se rovnou bere jako zaplacená).
+- Čas nesmí být v budoucnosti ani před 1. 1. 2027 (playground 1. 7. 2026).
+- Číslo dostane z řady pro rok prodeje; datum plnění a lhůta 48 h se počítají od prodeje, datum vystavení je dnešní. Doklad i PDF uvádějí „zapsáno dodatečně“.
+- **Nepoužívejte pro prodej, který jste do EET už odeslali jinak** (např. aplikací MOJE eet), evidoval by se dvakrát.
+
+## 6. QR platba
+
+```mermaid
+sequenceDiagram
+  actor O as Obsluha
+  participant P as Aplikace
+  actor Z as Zákazník
+  participant W as Worker
+  O->>P: vystavit převod, kontaktní platba
+  Note over P: awaiting_trigger, bez času tržby
+  O->>P: Zobrazit QR zákazníkovi
+  P->>Z: QR kód (SPAYD)
+  Z-->>O: platbu odeslal
+  O->>P: Zákazník platbu odeslal
+  Note over P: sale_at, lhůta 48 h, pending_retry
+  P->>W: fronta eet
+  W->>P: výsledek odeslání
+```
+
+- **Zobrazení QR nic nepotvrzuje** a nespouští lhůtu.
+- Rozhodný je okamžik, kdy zákazník platbu odešle. Obsluha nečeká na připsání peněz; když nedorazí, doklad se stornuje.
+- Převod bez volby **Kontaktní platba na místě** je platba na dálku: `not_applicable`, do EET nejde.
+- Aplikace nemá napojení na banku ani platby kartou. **Kontaktní platba kartou evidenci podléhá**, musí se evidovat jinde.
+
+## 7. Tisk, sdílení a e-mail
+
+Přehled **Dnes** ukazuje dnešek. **Hledat starší doklady** hledá podle data vystavení, čísla (i jeho začátku) nebo jen nepotvrzené QR platby; nalezený doklad jde otevřít, poslat e-mailem, vytisknout a administrátorem stornovat.
+
+- **Připravit PDF pro tisk** a **Sdílet / tisk** používají uložený snímek dokladu (šíře 58 nebo 80 mm). Prezentační PDF převodu (`?present=1`) obsahuje variabilní symbol a skenovatelný QR; běžné PDF platební údaje neukáže.
+- **Poslat e-mailem** zařadí úlohu do fronty `mail`. Doklad si ponechá první zadanou adresu. Limit je 5 za hodinu na doklad a 30 na firmu. Hláška o zařazení nedokládá doručení.
+- `ARCHIVE_PDF=false` ukládá PDF do `cache/pdf`, `true` do `archive/{firma}`. Doby uchování v konfiguraci samy nic nemažou.
+
+## 8. Odeslání do EET a opakování
+
+```mermaid
+stateDiagram-v2
+  [*] --> awaiting_trigger: kontaktní převod
+  [*] --> pending_retry: hotovost
+  [*] --> not_applicable: mimo evidenci
+  awaiting_trigger --> pending_retry: potvrzení platby
+  awaiting_trigger --> voided: storno
+  pending_retry --> sending: pokus
+  sending --> sent: ověřené potvrzení
+  sending --> pending_retry: dočasná chyba
+  sending --> failed: trvalá chyba
+  failed --> sending: ruční odeslání
+  sent --> [*]
+```
+
+```mermaid
+sequenceDiagram
+  participant S as Eet2SubmissionService
+  participant D as Databáze
+  participant E as Server EET
+  S->>D: zámek záznamu, stav sending
+  S->>S: XML podle XSD 4.1 a podpis
+  S->>D: nový řádek eet_transactions
+  S->>E: SOAP
+  E-->>S: potvrzení nebo chyba
+  S->>S: ověření podpisu potvrzení
+  S->>D: doplnění transakce a nový stav
+```
 
 | Situace | Stav a postup |
 |---|---|
-| Dočasná chyba, síť, timeout | `pending_retry`; další pokusy za 1, 5, 15, pak 60 minut. Chybějící materiál/čas nebo čekání na originál → další pokus za 5 minut. Plánovač do fronty vkládá splatná ID. |
-| Trvalé kódy `2,3,4,6,7`, testovací odpověď v produkci nebo kód `8` při ≥3 pokusech | `failed`; před ručním odesláním zkontrolujte chybu, certifikát, adresu a audit. Po uplynutí 48 hodin → `failed` bez odeslání, i při vynuceném pokusu. |
-| Přerušení workeru ve `sending` | Requeue vrátí stav starší minuty. Ruční odeslání jednotlivě/hromadně probíhá synchronně; hromadně nejvýše deset nejstarších čekajících/selhaných/uvízlých. Nikdy nespustí nepotvrzené QR. Nový pokus není nový prodej. |
-| `sent`, `not_applicable`, `voided`, `awaiting_trigger` | Automatické opakování nic neodešle. U `awaiting_trigger` ověřte přijetí peněz, ne pouhé zobrazení QR. Watchdog počítá čekání přes den. Vlastník má audit, který u pokusů zaznamenává postup a výsledek. |
+| Ověřené potvrzení | `sent`, POK, certifikát. V produkci se odpověď z testovacího režimu odmítne (`failed`). |
+| Neověřitelný podpis, neplatná odpověď, síť, timeout, kód `-1` | `pending_retry`; další pokusy za 1, 5, 15 a pak každých 60 minut. |
+| Kódy `2, 3, 4, 6, 7`; kód `8` od třetího pokusu | `failed`, automaticky se neopakuje. |
+| Po 48 hodinách od tržby | Odesílání **pokračuje**, doklad je „po lhůtě“. Povinnost odeslat nezaniká. |
+| Certifikát pokladny vypršel nebo je zneplatněný | Podepíše se jiným platným certifikátem téže firmy a EIČ. |
+| Žádný platný certifikát | Doklad s evidencí nevznikne; všem se ukáže upozornění. Administrátor je upozorněn už 60 dní předem. |
+| Proces spadl během `sending` | `eet:requeue` po minutě vrátí záznam do fronty. |
+| Nesoulad prostředí a adresy, produkce bez ověření TLS | Nic se neodešle, chyba je u záznamu. |
 
-## 5. Stornovat doklad (pouze vlastník)
+- Zpráva má nejvýše 12 kB včetně SOAP obálky; každý pokus má nové UUID a `prvni_zaslani` je `true` jen u prvního.
+- **Potvrzení platí jen s ověřeným podpisem:** podpis pokrývá čtené tělo, certifikát nese očekávaný subjekt správce daně a řetězí se k autoritě v `resources/eet/response-ca.pem` (nebo `EET_RESPONSE_CA_BUNDLE`). CRL se nekontroluje. Chybové odpovědi podepsané nejsou.
+- Ověřeno proti playgroundu 27. 12. 2026; produkční odpověď zatím ne.
+- Každou zprávu ukazuje **Audit EET**.
 
-`StornoDocumentAction` vystaví **nový propojený záporný doklad**, původní se nepřepisuje ani nemaže. Jeden originál lze stornovat nejvýše jednou, storno nelze stornovat. `refund_method=cash|bank|none` zaznamenává způsob vrácení; `cash` jen pro původní hotovost. Peníze se tím nepřevádějí. Číslo dodá původní řada. V `awaiting_trigger` přejde originál do `voided`, storno do `not_applicable` (i když už bylo QR ukázáno). U dokladu mimo evidenci se záporná tržba neodesílá. Jinak má storno zápornou evidenci a s odesláním čeká na příslušný konečný stav originálu; první pokus u hotovosti přímo, u převodu ve frontě. Zkontrolujte oba doklady i jejich pokusy.
+## 9. Vypnuté odesílání
 
-## 6. Exportovat a odsouhlasit (vlastník, účetní)
+```mermaid
+flowchart TD
+  off["Administrátor vypne odesílání a potvrdí varování"] --> issue["Doklady se vystavují dál"]
+  issue --> queue["Tržby čekají ve frontě, všem se zobrazí varování"]
+  queue --> manual["Fronta EET: Odeslat nebo Odeslat vše"]
+  queue --> on["Administrátor odesílání zapne"]
+  manual --> many{"Více než 10 tržeb?"}
+  many -- ano --> worker["Na pozadí přes worker"]
+  many -- ne --> now["Hned v požadavku"]
+  on --> auto["Plánovač splatné tržby do minuty zařadí"]
+```
 
-`CreateMoneyS3ExportAction` běží **synchronně**. Zamkne neexportované doklady firmy ve volitelném období podle vystavení, vybere jen `sent`, `not_applicable`, `voided`; prázdný výběr odmítne. `MoneyS3XmlExporter` tvoří `MoneyData`: hotovost do `SeznamPokDokl` s DPH a `EET/EETOdesl` `2` (odesláno) či `3` (mimo evidenci/zneplatněno), převody do `SeznamFaktVyd` s VS, DPH a případným POK v popisu. Soubor se uloží privátně s hashem, doklady se označí jako exportované. Pro opakované stažení použijte **stejný export**; nový výběr je přeskočí. Účetní má ve zkušebním importu Money S3 odsouhlasit počty, DPH i storna. Jedná se o evidenční export, nikoli záruku předkontací, právní shody či kompatibility s každým nastavením Money S3.
+> **Vypnutí v produkci bez technické překážky porušuje zákon o evidenci tržeb.** Tržba se má odeslat nejpozději při uskutečnění; 48 hodin platí pro technické potíže.
 
-**Pozor na DPH u storna:** storno obrátí znaménka celkových částek a položek, ale při průchodu přes `render_data.breakdown` mění výsledek výrazu s náhradní hodnotou místo uloženého pole. PDF či XML storna proto může mít při záporném celku kladný rozpis DPH za sazbu. Před zaúčtováním porovnejte znaménka skupin s originálem; stávající test záporné položky nekontroluje rozpis za sazbu.
+Vypínač je pro každou firmu zvlášť a zastaví první pokus, worker, plánovač i ověřovací volání. Ruční odeslání funguje i při vypnutém odesílání. Nepotvrzené QR se neodešle nikdy.
+
+## 10. Storno
+
+```mermaid
+flowchart TD
+  start["Administrátor: Storno"] --> once{"Už stornován nebo je to storno?"}
+  once -- ano --> refuse["Odmítnuto"]
+  once -- ne --> doc["Nový záporný doklad ze stejné řady"]
+  doc --> state{"Stav původní tržby"}
+  state -- "awaiting_trigger" --> void["Původní voided, storno se neodesílá"]
+  state -- "mimo evidenci" --> none["Storno se neodesílá"]
+  state -- "ostatní" --> neg["Záporná tržba do EET"]
+  neg --> how{"Hotovost?"}
+  how -- ano --> inline["První pokus hned"]
+  how -- ne --> q["Fronta eet"]
+```
+
+Původní doklad se nepřepisuje ani nemaže; lze ho stornovat jednou a jen celý. `refund_method` (`cash`, `bank`, `none`) zaznamenává způsob vrácení, peníze nepřevádí; `cash` jen u hotovostního originálu. Záporná tržba má vlastní pořadové číslo, čas storna a **odesílá se nezávisle na původní**.
+
+## 11. Export pro účetní
+
+```mermaid
+flowchart TD
+  choose["Program a období"] --> preview["Náhled: k exportu a čekající na EET"]
+  preview --> build["Sestavit XML"]
+  build --> check{"Projde schématem výrobce?"}
+  check -- ne --> refuse["Chyba, nic se neoznačí"]
+  check -- ano --> store["Uložit soubor a označit doklady pro daný program"]
+  store --> download["Stáhnout z historie"]
+```
+
+Vybírají se doklady ještě neexportované do zvoleného programu, podle data plnění a jen se stavem `sent`, `not_applicable` nebo `voided`. Každý doklad jde jednou do Money S3 a jednou do Pohody.
+
+| | Money S3 (`MoneyData`, UTF-8) | Pohoda (`dataPack` 2.0, Windows-1250) |
+|---|---|---|
+| Hotovost | `PokDokl`, `Vydej=0` | `voucher`, `receipt` |
+| Převod | `FaktVyd` | `invoice`, `issuedInvoice`; storno `issuedCreditNotice` |
+| Sazby | 0 % `Zaklad0`, 12 % `Zaklad5`/`DPH5`, 21 % `Zaklad22`/`DPH22` | `priceNone`, `priceLow*`, `priceHigh*` |
+| Odesláno do EET | `EETOdesl=2` a údaje o tržbě (jen pokladní doklad; u faktury POK v poznámce) | `stateEET=externally`, POK v poznámce |
+| Mimo EET | `EETOdesl=3` | `stateEET=notEnter` |
+
+Obě hodnoty u odeslaných tržeb znamenají, že je účetní program do EET znovu neodešle. Předkontace, členění DPH ani položky se neexportují.
+
+**Neověřeno:** skutečný import do Money S3 a Pohody. Před ostrým použitím udělejte s účetní zkušební import. Číslo dokladu delší než 10 znaků Money neuloží jako číslo dokladu (zůstane v `EvCisDokl`).
+
+## 12. Známá omezení
+
+| Omezení | Důsledek |
+|---|---|
+| Částečné storno | Lze stornovat jen celý doklad; částečnou vratku vyřešte stornem a novým dokladem. |
+| Platby kartou a napojení na banku | Nejsou; kontaktní platbu kartou evidujte jinde. |
+| Čerpání a zúčtování záloh, pověření k evidenci | Nejsou. |
+| Automatická obnova certifikátu | Není; nový `.p12` se stahuje z DIS+ a nahrává ručně. |
+| Upozornění e-mailem | Aplikace žádné neposílá; výstrahy jsou v rozhraní a v logu. |

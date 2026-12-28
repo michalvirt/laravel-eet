@@ -5,7 +5,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 
 Schedule::command('eet:requeue')->everyMinute();
-Schedule::command('eet:canary')->everyFifteenMinutes();
+Schedule::command('eet:canary')->dailyAt('06:10');
 Schedule::command('eet:warn')->hourly();
 Schedule::command('ops:watchdog')->everyFiveMinutes();
 

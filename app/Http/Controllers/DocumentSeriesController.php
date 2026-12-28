@@ -105,7 +105,12 @@ class DocumentSeriesController extends Controller
         ]);
         AuditLog::record('eet_unit.changed', $company, ['action' => 'created'], $company->id, $request->user()->id);
 
-        return back()->with('success', 'Evidenční jednotka je uložená.');
+        // Numbers assigned by the tax portal have at least two digits and end in 1 to 4.
+        $warning = preg_match('/^\d+[1-4]$/', $unitId) === 1
+            ? ''
+            : ' Zkontrolujte číslo: portál MOJE daně přiděluje alespoň dvě číslice končící 1 až 4.';
+
+        return back()->with('success', 'Evidenční jednotka je uložená.'.$warning);
     }
 
     public function storeDevice(Request $request): RedirectResponse

@@ -35,10 +35,15 @@ final class StornoDocumentAction
         }
 
         $storno = DB::transaction(function () use ($document, $user, $refundMethod): Document {
+            // Same order as issuing: the series first, so the two cannot deadlock.
+            $series = DocumentSeries::query()->withoutGlobalScope('company')->lockForUpdate()->findOrFail($document->series_id);
             $original = Document::query()->withoutGlobalScope('company')->lockForUpdate()->findOrFail($document->id);
+            // Checked again under the lock: the button may have been pressed twice.
+            if (Document::query()->withoutGlobalScope('company')->where('storno_of_document_id', $original->id)->exists()) {
+                throw ValidationException::withMessages(['storno' => 'Doklad už má storno.']);
+            }
             $submission = EetSubmission::query()->withoutGlobalScope('company')->where('document_id', $original->id)->lockForUpdate()->first();
             $issuedAt = CarbonImmutable::now('UTC');
-            $series = DocumentSeries::query()->withoutGlobalScope('company')->lockForUpdate()->findOrFail($original->series_id);
             $number = $series->prefix.str_pad((string) $series->next_number, 4, '0', STR_PAD_LEFT);
             EetFields::receiptNumber($number);
             $series->next_number++;
@@ -65,12 +70,12 @@ final class StornoDocumentAction
                 $line['total_without_vat'] = $this->negate($line['total_without_vat']);
             }
             unset($line);
-            foreach ($render['breakdown'] ?? [] as &$row) {
-                $row['base'] = $this->negate($row['base']);
-                $row['vat'] = $this->negate($row['vat']);
-                $row['gross'] = $this->negate($row['gross']);
-            }
-            unset($row);
+            $render['breakdown'] = array_map(fn (array $row): array => [
+                ...$row,
+                'base' => $this->negate($row['base']),
+                'vat' => $this->negate($row['vat']),
+                'gross' => $this->negate($row['gross']),
+            ], $render['breakdown'] ?? []);
 
             $storno = Document::query()->create([
                 'company_id' => $original->company_id,
@@ -145,12 +150,12 @@ final class StornoDocumentAction
             ], $original->company_id, $user->id);
 
             return $storno;
-        });
+        }, attempts: 3);
 
         $storno->load('submission');
         if ($storno->submission && $storno->submission->status === 'pending_retry') {
             if ($storno->payment_method === 'cash') {
-                $this->eet->attempt($storno->submission->id);
+                $this->eet->attempt($storno->submission->id, userId: $user->id, source: 'issue');
             } else {
                 $this->eet->dispatch($storno->submission);
             }

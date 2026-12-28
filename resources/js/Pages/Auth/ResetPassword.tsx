@@ -1,39 +1,35 @@
 import { useForm } from '@inertiajs/react';
-import { Button, Stack, TextField, Typography } from '@mui/material';
-import Layout from '../../Layout';
+import FormField from '../../components/ui/FormField';
+import Page from '../../components/ui/Page';
+import PageHeader from '../../components/ui/PageHeader';
+import AuthForm from '../../features/auth/components/AuthForm';
 
 export default function ResetPassword({ token, email }: { token: string; email: string }) {
     const form = useForm({ token, email, password: '', password_confirmation: '' });
 
     return (
-        <Layout>
-            <Typography variant="h5" sx={{ mb: 2 }}>
-                Nové heslo
-            </Typography>
-            <Stack
-                component="form"
-                spacing={2}
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    form.post('/reset-password');
-                }}
+        <Page>
+            <PageHeader title="Nové heslo" />
+            <AuthForm
+                submit="Uložit"
+                processing={form.processing}
+                onSubmit={() => form.post('/reset-password')}
             >
-                <TextField
+                <FormField
+                    form={form}
+                    name="password"
                     label="Heslo"
                     type="password"
-                    value={form.data.password}
-                    onChange={(event) => form.setData('password', event.target.value)}
+                    autoComplete="new-password"
                 />
-                <TextField
+                <FormField
+                    form={form}
+                    name="password_confirmation"
                     label="Heslo znovu"
                     type="password"
-                    value={form.data.password_confirmation}
-                    onChange={(event) => form.setData('password_confirmation', event.target.value)}
+                    autoComplete="new-password"
                 />
-                <Button type="submit" variant="contained">
-                    Uložit
-                </Button>
-            </Stack>
-        </Layout>
+            </AuthForm>
+        </Page>
     );
 }

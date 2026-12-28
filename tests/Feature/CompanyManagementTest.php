@@ -9,6 +9,7 @@ use App\Models\Company;
 use App\Models\CompanyUser;
 use App\Models\EetCertificate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\Support\BuildsCompany;
 use Tests\TestCase;
 
@@ -81,28 +82,98 @@ class CompanyManagementTest extends TestCase
             ->withSession($this->companySession($built['company']->id))
             ->from('/companies')
             ->post('/companies/'.$built['company']->id.'/archive')
-            ->assertRedirect('/companies');
+            ->assertRedirect('/companies')
+            ->assertSessionMissing('active_company_id');
 
         $this->assertNotNull($built['company']->fresh()->archived_at);
     }
 
-    public function test_cashier_can_switch_but_cannot_delete(): void
+    public function test_archived_company_cannot_be_selected_or_changed(): void
     {
-        $built = $this->buildCompany(role: 'cashier');
-        $other = $this->secondCompany($built['user']->id, '00177041', 'Druhá provozovna', 'cashier');
+        $built = $this->buildCompany();
+        $other = $this->secondCompany($built['user']->id, '00177041', 'Druhá provozovna');
+        $built['company']->forceFill(['archived_at' => now()])->save();
 
         $this->actingAs($built['user'])
-            ->withSession($this->companySession($built['company']->id, 'cashier'))
+            ->withSession($this->companySession($built['company']->id))
+            ->from('/companies')
+            ->post('/companies/'.$built['company']->id.'/switch')
+            ->assertRedirect('/companies')
+            ->assertSessionHasErrors('company')
+            ->assertSessionHas('active_company_id', $built['company']->id);
+
+        $this->actingAs($built['user'])
+            ->withSession($this->companySession($other->id))
+            ->from('/companies')
+            ->post('/companies/'.$built['company']->id.'/archive')
+            ->assertRedirect('/companies')
+            ->assertSessionHas('active_company_id', $other->id);
+
+        $this->actingAs($built['user'])
+            ->withSession($this->companySession($built['company']->id))
+            ->from('/documents/create')
+            ->post('/documents', [
+                'company_id' => $built['company']->id,
+                'idempotency_key' => 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+                'payment_method' => 'cash',
+                'lines' => [[
+                    'name' => 'Čaj',
+                    'quantity' => '1',
+                    'unit' => 'ks',
+                    'unit_price' => '50',
+                    'vat_rate' => '21',
+                ]],
+            ])
+            ->assertRedirect('/documents/create')
+            ->assertSessionHasErrors('company')
+            ->assertSessionHas('active_company_id', $built['company']->id);
+
+        $this->assertSame(0, DB::table('documents')->where('company_id', $built['company']->id)->count());
+
+        $this->actingAs($built['user'])
+            ->withSession($this->companySession($built['company']->id))
+            ->get('/documents')
+            ->assertOk()
+            ->assertSessionHas('active_company_id', $other->id)
+            ->assertSessionHas('success');
+    }
+
+    public function test_only_archived_company_leaves_the_register(): void
+    {
+        $built = $this->buildCompany();
+        $built['company']->forceFill(['archived_at' => now()])->save();
+
+        $this->actingAs($built['user'])
+            ->withSession($this->companySession($built['company']->id))
+            ->get('/documents')
+            ->assertRedirect('/companies')
+            ->assertSessionHasErrors('company')
+            ->assertSessionMissing('active_company_id');
+    }
+
+    public function test_cashier_can_switch_but_cannot_delete(): void
+    {
+        $built = $this->buildCompany(role: 'user');
+        $other = $this->secondCompany($built['user']->id, '00177041', 'Druhá provozovna', 'user');
+
+        $this->actingAs($built['user'])
+            ->withSession($this->companySession($built['company']->id, 'user'))
             ->post('/companies/'.$other->id.'/switch')
             ->assertRedirect('/documents');
 
         $this->actingAs($built['user'])
-            ->withSession($this->companySession($built['company']->id, 'cashier'))
+            ->withSession($this->companySession($built['company']->id, 'user'))
             ->delete('/companies/'.$built['company']->id)
             ->assertForbidden();
+
+        $this->actingAs($built['user'])
+            ->withSession($this->companySession($built['company']->id, 'user'))
+            ->post('/companies/'.$built['company']->id.'/archive')
+            ->assertForbidden();
+        $this->assertNull($built['company']->fresh()->archived_at);
     }
 
-    private function secondCompany(string $userId, string $ico, string $name, string $role = 'owner'): Company
+    private function secondCompany(string $userId, string $ico, string $name, string $role = 'admin'): Company
     {
         $company = Company::query()->create([
             'name' => $name,
@@ -129,7 +200,7 @@ class CompanyManagementTest extends TestCase
     /**
      * @return array<string, mixed>
      */
-    private function companySession(string $companyId, string $role = 'owner'): array
+    private function companySession(string $companyId, string $role = 'admin'): array
     {
         return [
             'active_company_id' => $companyId,

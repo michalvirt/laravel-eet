@@ -19,3 +19,5 @@ database/*.sqlite*
 tests/browser
 test-results
 playwright-report
+database/seeders/DevelopmentSeeder.php
+backups

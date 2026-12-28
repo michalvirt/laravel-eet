@@ -1,6 +1,6 @@
 # Working on this cash register
 
-- Use the committed lockfiles. Deployment and CI target PHP 8.5; Laravel 13 serves Inertia 3 pages built with React 19 and MUI. Do not select APIs solely because the development machine has a newer PHP version.
+- Use the committed lockfiles. Deployment and CI target PHP 8.6; Laravel 13 serves Inertia 3 pages built with React 19 and MUI. Do not select APIs solely because the development machine has a newer PHP version.
 - Use English for identifiers, Czech for UI labels, validation and notices. Maintain both `docs/cs` and `docs/en` for changes to a documented contract. Distinguish as-built behavior from the historical analysis.
 - Check the route group, tenant binding and policy before changing an endpoint. Company context comes from an authenticated membership, not a request-supplied company ID. A hidden button does not authorize an action.
 - Preserve exact whole-CZK gross amounts, VAT by rate, document idempotency per company, and the difference between displaying a QR and confirming payment. Do not move fiscal calculations into React.

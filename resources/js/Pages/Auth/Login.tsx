@@ -1,43 +1,32 @@
-import { useForm } from '@inertiajs/react';
-import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
-import Layout from '../../Layout';
+import { useForm, usePage } from '@inertiajs/react';
+import { Stack } from '@mui/material';
+import FormField from '../../components/ui/FormField';
+import LinkButton from '../../components/ui/LinkButton';
+import Page from '../../components/ui/Page';
+import PageHeader from '../../components/ui/PageHeader';
+import AuthForm from '../../features/auth/components/AuthForm';
 
 export default function Login() {
     const form = useForm({ email: '', password: '', remember: false });
+    const features = usePage<{ features?: { registration: boolean } }>().props.features;
 
     return (
-        <Layout>
-            <Typography variant="h5" sx={{ mb: 2 }}>
-                Přihlášení
-            </Typography>
-            <Stack
-                component="form"
-                spacing={2}
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    form.post('/login');
-                }}
-            >
-                {form.errors.email && <Alert severity="error">{form.errors.email}</Alert>}
-                <TextField
-                    label="E-mail"
-                    type="email"
-                    value={form.data.email}
-                    onChange={(event) => form.setData('email', event.target.value)}
-                    autoComplete="username"
-                />
-                <TextField
+        <Page>
+            <PageHeader title="Přihlášení" />
+            <AuthForm submit="Přihlásit" processing={form.processing} onSubmit={() => form.post('/login')}>
+                <FormField form={form} name="email" label="E-mail" type="email" autoComplete="username" />
+                <FormField
+                    form={form}
+                    name="password"
                     label="Heslo"
                     type="password"
-                    value={form.data.password}
-                    onChange={(event) => form.setData('password', event.target.value)}
                     autoComplete="current-password"
                 />
-                <Button type="submit" variant="contained" disabled={form.processing}>
-                    Přihlásit
-                </Button>
-                <Button href="/register">Založit účet</Button>
+            </AuthForm>
+            <Stack spacing={1} sx={{ mt: 2 }}>
+                <LinkButton href="/forgot-password">Zapomenuté heslo</LinkButton>
+                {features?.registration && <LinkButton href="/register">Založit účet</LinkButton>}
             </Stack>
-        </Layout>
+        </Page>
     );
 }

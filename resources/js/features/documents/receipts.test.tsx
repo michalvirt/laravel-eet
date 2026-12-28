@@ -11,7 +11,7 @@ vi.mock('@inertiajs/react', async (importOriginal) => ({
     usePage: () => ({ props: { auth: { user: null }, company: null, role: null } }),
 }));
 
-const company = { is_vat_payer: true, eet_enabled: false };
+const issuer = { id: 'company-a', is_vat_payer: true, eet_enabled: false };
 const receipt = {
     id: 'example',
     document_number: 'PH1',
@@ -50,18 +50,18 @@ describe('receipt creation', () => {
             )
             .mockResolvedValueOnce(total('98.00'));
         vi.stubGlobal('fetch', fetch);
-        render(<Create company={company} devices={[]} templates={[]} />);
+        render(<Create issuer={issuer} devices={[]} templates={[]} />);
         fireEvent.change(screen.getByLabelText('Položka'), { target: { value: 'Čaj' } });
         expect(fetch).not.toHaveBeenCalled();
         const price = screen.getByLabelText('Kč');
         fireEvent.change(price, { target: { value: '25' } });
         await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
         fireEvent.change(price, { target: { value: '98' } });
-        await screen.findByText(/K úhradě 98\.00 Kč/);
+        await screen.findByText(/K úhradě 98,00\sKč/);
         await act(async () => finishOld(total('25.00')));
-        expect(screen.getByText(/K úhradě 98\.00 Kč/)).toBeTruthy();
+        expect(screen.getByText(/K úhradě 98,00\sKč/)).toBeTruthy();
         fireEvent.change(price, { target: { value: '' } });
-        expect(screen.getByText(/K úhradě 0\.00 Kč/)).toBeTruthy();
+        expect(screen.getByText(/K úhradě 0,00\sKč/)).toBeTruthy();
         expect(screen.queryByRole('alert')).toBeNull();
     });
 
@@ -74,7 +74,7 @@ describe('receipt creation', () => {
                     Response.json({ message: 'Částka dokladu musí být alespoň 1 Kč.' }, { status: 422 }),
                 ),
         );
-        render(<Create company={company} devices={[]} templates={[]} />);
+        render(<Create issuer={issuer} devices={[]} templates={[]} />);
         fireEvent.change(screen.getByLabelText('Položka'), { target: { value: 'Čaj' } });
         fireEvent.change(screen.getByLabelText('Kč'), { target: { value: '0' } });
         expect((await screen.findByRole('alert')).textContent).toContain(
@@ -101,7 +101,7 @@ describe('receipt creation', () => {
             customer_address: '',
             customer_email: '',
         };
-        render(<Create company={company} devices={[]} templates={[template]} />);
+        render(<Create issuer={issuer} devices={[]} templates={[template]} />);
         await user.click(screen.getByRole('button', { name: 'Vystavit' }));
         const key = (post.mock.calls[0][1] as { idempotency_key: string }).idempotency_key;
         expect(key).toMatch(/^[a-f0-9-]{36}$/);
@@ -193,11 +193,11 @@ describe('receipt actions', () => {
         );
         expect(post).not.toHaveBeenCalled();
         expect(screen.queryByRole('button', { name: 'Storno' })).toBeNull();
-        await user.click(screen.getByRole('button', { name: 'Platba přijata' }));
+        await user.click(screen.getByRole('button', { name: 'Zákazník platbu odeslal' }));
         await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Zrušit' }));
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
         expect(post).not.toHaveBeenCalled();
-        await user.click(screen.getByRole('button', { name: 'Platba přijata' }));
+        await user.click(screen.getByRole('button', { name: 'Zákazník platbu odeslal' }));
         await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Odeslat' }));
         expect(post.mock.calls.map(([url]) => url)).toEqual(['/documents/example/confirm-payment']);
     });

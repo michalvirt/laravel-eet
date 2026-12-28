@@ -1,33 +1,26 @@
 import { useForm } from '@inertiajs/react';
-import { Button, Stack, TextField, Typography } from '@mui/material';
-import Layout from '../../Layout';
+import FormField from '../../components/ui/FormField';
+import LinkButton from '../../components/ui/LinkButton';
+import Page from '../../components/ui/Page';
+import PageHeader from '../../components/ui/PageHeader';
+import AuthForm from '../../features/auth/components/AuthForm';
 
 export default function ForgotPassword() {
     const form = useForm({ email: '' });
 
     return (
-        <Layout>
-            <Typography variant="h5" sx={{ mb: 2 }}>
-                Obnova hesla
-            </Typography>
-            <Stack
-                component="form"
-                spacing={2}
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    form.post('/forgot-password');
-                }}
+        <Page>
+            <PageHeader title="Obnova hesla" />
+            <AuthForm
+                submit="Poslat odkaz"
+                processing={form.processing}
+                onSubmit={() => form.post('/forgot-password')}
             >
-                <TextField
-                    label="E-mail"
-                    type="email"
-                    value={form.data.email}
-                    onChange={(event) => form.setData('email', event.target.value)}
-                />
-                <Button type="submit" variant="contained">
-                    Poslat odkaz
-                </Button>
-            </Stack>
-        </Layout>
+                <FormField form={form} name="email" label="E-mail" type="email" autoComplete="username" />
+            </AuthForm>
+            <LinkButton href="/login" sx={{ mt: 2 }}>
+                Zpět na přihlášení
+            </LinkButton>
+        </Page>
     );
 }

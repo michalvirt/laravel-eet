@@ -1,76 +1,149 @@
-# Backend and deployment
+# Backend
 
-[Česky](../cs/backend.md) · [Home](../../README.md) · [Process flows](process-flows.md) · [HTTP](http-api.md)
+[Česky](../cs/backend.md) · [Home](../../README.md) · [Deployment](deployment.md) · [Process flows](process-flows.md) · [HTTP](http-api.md) · [Frontend](frontend.md)
+
+Laravel 13 and PHP 8.6, Inertia 3 with React 19, Fortify. The database is SQLite locally and MariaDB when deployed; sessions, cache, locks and queues live in the database.
 
 ## Start a development instance
 
-Use the PHP version/extensions supported by `composer.lock` (the container uses PHP 8.5), Composer, Node/npm, PDO for your DB, BCMath, OpenSSL, DOM/XML and GD. From the repository root, for a **new local instance**:
+You need PHP with the extensions required by `composer.lock` (BCMath, OpenSSL, DOM/XML, GD, PDO), Composer and Node 24. From the repository root:
 
 ```sh
 composer install
 cp .env.example .env
 php artisan key:generate
-# Configure a local database in .env before migrating.
 php artisan migrate
 npm ci
 npm run build
-php artisan serve
+composer run dev
 ```
 
-For Vite hot reload use `npm run dev` alongside the PHP server. SQLite is useful locally (set `DB_DATABASE` to an existing SQLite file); it is not the deployment backend. Start the worker and scheduler below for asynchronous flows. Do not copy production keys, certificates, customer data or DB dumps into a development/test environment.
+`composer run dev` starts the web server, Vite, the log viewer and a worker for the `eet,mail,exports,default` queues. Run the scheduler separately (`php artisan schedule:work`) if you want EET retries. Never copy production keys, certificates, customer data or dumps into a development environment.
 
-## Request and data boundaries
+### Development accounts
 
-`routes/web.php` → session middleware → controller + policy → action/domain service → Eloquent/DB or private storage. This is a cookie-authenticated Inertia application, not a token API. Account operations use Fortify's `web` guard; there is no company ID in receipt creation input.
+`php artisan migrate:fresh --seed` **wipes the whole local database** and, with `APP_ENV=local`, creates two companies, numbering series, templates and the accounts `jana.novakova@pokladna.test` (administrator of both), `petr.svoboda@pokladna.test` (user in one) and `lucie.dvorakova@pokladna.test` (user in both). The shared password is in `database/seeders/DevelopmentSeeder.php`. EET is off for these companies. After New Year `php artisan db:seed` adds series for the new year. Playground test certificates belong in `storage/app/private/eet-playground/`, which git ignores.
 
-| Records | What to follow in the implementation |
+The accounts cannot reach production: the seeder fails outside `local`, it is not in the Docker image, and `app:assert-no-dev-accounts` stops the deployment of a database that holds such an account.
+
+## Accounts
+
+- **First administrator:** `php artisan app:create-admin`. They create a company after signing in.
+- **Everyone else:** an administrator invites them at `/settings/users`. A new account receives a temporary password by e-mail, valid for 48 hours, that must be changed at once. An existing account is only linked to the company.
+- **Mail:** the worker sends invitations and receipts from the `mail` queue. With `MAIL_MAILER=log` they land in `storage/logs/laravel.log`, **temporary password included**; production refuses to invite in that case.
+- **New companies** may be created by an administrator of any company and by an account made from the console or by registration.
+
+## Architecture
+
+A request goes `routes/web.php` → middleware → controller and policy → action or domain service → Eloquent / private storage. This is a cookie-authenticated Inertia application, not a token API.
+
+| Location | Contents |
 |---|---|
-| `User`, `Company`, `CompanyUser` | UUID membership in `company_user` assigns `owner` or `cashier` **per company**. `EnsureCompany` selects a valid membership (first as fallback); no membership redirects to creation. It sets `CompanyContext` before route-model binding. `BelongsToCompany` filters records when context is set; jobs/commands that work outside a request must select records deliberately. |
-| `EetUnit`, `EetDevice`, `EetCertificate`, `DocumentSeries` | A device belongs to a unit and can reference a certificate; issuance uses an active series by company, kind and, for EET, device. The setting `manual_backup` exists but normal issuance selects only `cash`/`transfer`. |
-| `Document`, `DocumentItem`, `DocumentTemplate` | Document, ordered items, supplier/render snapshot, Prague tax date and totals are written in one transaction on issue. Unique per company: idempotency key and number. One reversal per original. Templates store reusable inputs, not issued numbers or fiscal evidence. |
-| `EetSubmission`, `EetAttempt` | One submission per document (even `not_applicable`), separate attempts with message ID, result, timing and certificate metadata. The accepted attempt and certificate are pinned on the submission. A fiscal `failed` row is **not** a Laravel `failed_jobs` entry. |
-| `MoneyS3Export`, `AuditLog` | Export record links documents to a private XML path, count, size and SHA-256. Audit events record actor/context, time, metadata, IP and user agent. `AuditLog::record` strips selected top-level sensitive keys; this is not a general-purpose redactor. Do not log request bodies, secrets or natural persons' tax IDs. |
+| `app/Http/Controllers` | Input, authorization, page data. |
+| `app/Actions` | Writing operations: `Documents`, `Exports`, `Users`, `Fortify`. |
+| `app/Domain` | Rules without HTTP: `Eet`, `Vat`, `Payments`, `Accounting`, `Certificates`, `Ares`, `Identity`, `Pdf`. |
+| `app/Policies` | Permissions (`Company`, `Document`, `DocumentTemplate`). |
+| `app/Jobs`, `app/Mail`, `app/Console/Commands` | `eet` and `mail` queues, e-mails, commands. |
+| `resources/eet`, `resources/schemas` | EET XSD and I.CA certificates; Money S3 and Pohoda XSDs. |
 
-`database/migrations` defines uniqueness, foreign keys and whole-crown/equal-total constraints (triggers on SQLite, CHECK on MariaDB). Seeded `vat_rates`, `pdf_template_versions` or `company_assets` tables do not imply an administrative HTTP API. The calculator and receipt renderer currently select their rates/template in code. `CompanyPolicy`, `DocumentPolicy` and `DocumentTemplatePolicy` enforce server permissions; the menu is not an access check.
-
-Model update hooks in `Document` protect issued amounts and render data; operational fields such as payment, QR presentation, email, PDF path and export status can still change. `EetSubmission` protects fiscal identity and allows the sale/deadline and accepted-result fields to be written once. These hooks are not an immutable filesystem or database ledger. There is no app route for inviting a cashier or managing members, despite the membership model and policy method.
-
-With `TWO_FACTOR_REQUIRED=true`, owners of **any** company and users without a membership need confirmed 2FA before normal app routes. A cashier-only account can use its company without it but cannot create a company without confirmation. `EnforceSessionLimits` uses the session role: cashier idle limit 15 minutes, absolute 12 hours; others idle 60 minutes. These limits apply on app routes, not every Fortify route. `SecurityHeaders` sets a CSP with script nonces, disallows framing and only extends it for a local loopback Vite hot server.
-
-## Database-only deployment
-
-Run web (PHP-FPM/nginx), **one or more database workers**, a **single scheduler**, and MariaDB. Provide identical application key, DB, mail, filesystem and EET configuration to all application processes. Build and deploy `public/build`, keep `storage/app/private` on persistent storage shared with workers, and expose the web service over HTTPS. “Database-only” describes operational state; it does not move PDFs, XML exports or application logs into the database.
-
-For Compose, supply `APP_KEY`, `DB_PASSWORD` and `DB_ROOT_PASSWORD` through protected **Compose interpolation** (deployment environment or Compose `.env`/`--env-file`). `DB_ROOT_PASSWORD` is for the MariaDB service only: **never put it in `.env.runtime`**. The optional `.env.runtime` supplies app-only values such as `EET_ENDPOINT`, `APP_URL`, trusted hosts and mail settings to application containers; it is **not** the source for `${…}` interpolation. Explicit Compose `environment` values override the runtime file. Keep both files out of version control.
-
-On a new deployment, `docker compose up -d --build` builds assets in the Node stage. Healthy MariaDB → one-shot `migrate` (`php artisan migrate --force`) → successful exit unlocks `app` → healthy `/up` unlocks `worker` and `scheduler`. Use a single deployment migrator, **without `--isolated`**: before the first migration the database cache lock table does not exist. If startup stalls, inspect `docker compose ps -a` and `docker compose logs migrate`; do not start extra migrators. The worker uses one try and a 60-second timeout.
-
-| Settings | Deployment choice |
+| Middleware | Role |
 |---|---|
-| `APP_ENV`, `APP_DEBUG`, `APP_URL`, `APP_KEY` | `production`, `false`, actual HTTPS URL, securely supplied persistent key. Do not regenerate it on redeploy; the certificate casts depend on it. Configure `TRUSTED_HOSTS`, `TRUSTED_PROXIES` and secure session cookies for the actual proxy/domain. |
-| `DB_CONNECTION`, `DB_HOST`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | `mariadb`, private DB host, intended database and least-privilege credentials. Configure all processes, not just web. |
-| `SESSION_DRIVER`, `CACHE_STORE`, `QUEUE_CONNECTION`, `QUEUE_FAILED_DRIVER` | `database`, `database`, `database`, `database-uuids`. Migrate `sessions`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs` **before** switching. Cache-backed limits and locks must use the same MariaDB across processes. |
-| `TWO_FACTOR_REQUIRED`, `ICO_CHECK` | Set both `true` for deployment. Disabling checks is a development convenience, not fiscal validation. |
-| `EET_ENV`, `EET_ENDPOINT`, `EET_VERIFY_TLS`, `EET_CA_BUNDLE`, `EET_TIMEOUT` | Select environment and authorized SOAP endpoint together. The example endpoint is a placeholder. TLS verification is mandatory in production; supply a trusted CA bundle if needed. Timeout defaults to 3 s. `OPENSSL_BINARY` can select an OpenSSL CLI for legacy PKCS#12. |
-| `ARCHIVE_PDF`, `MAIL_MAILER`, `MAIL_*` | Choose private PDF storage mode and actual outbound mail transport/sender. A local `log` mailer does not deliver mail. See [process flows](process-flows.md) for what the PDF records. |
+| `SecurityHeaders` | CSP with nonce, no framing, `Referrer-Policy: same-origin`. |
+| `EnsurePasswordChanged` | With a temporary password only the change screen and logout are reachable. |
+| `admin.2fa` | With 2FA required, sends an administrator to enrolment. |
+| `company` (`EnsureCompany`) | Forces the company selection after sign-in, sets `CompanyContext` before model binding, refuses a write from a page of another company (`X-Company-Id`). |
+| `session.limits` | Idle: user 15 minutes (12 hours at most), others 60 minutes. |
 
-```sh
-php artisan queue:work database --queue=eet,mail,exports,default
-php artisan schedule:work
+**Lock order:** issue and storno lock the numbering series first and only then read documents. Locking a row that does not exist yet before that deadlocks on MariaDB. An export of one program is guarded by a cache lock.
+
+Models using `BelongsToCompany` are filtered only while a company context is set. Jobs and commands outside a request must select records explicitly.
+
+## Data model
+
+```mermaid
+erDiagram
+  COMPANY ||--o{ COMPANY_USER : "has members"
+  USER ||--o{ COMPANY_USER : "belongs"
+  COMPANY ||--o{ EET_UNIT : ""
+  EET_UNIT ||--o{ EET_DEVICE : ""
+  EET_CERTIFICATE |o--o{ EET_DEVICE : ""
+  COMPANY ||--o{ DOCUMENT_SERIES : ""
+  DOCUMENT_SERIES ||--o{ DOCUMENT : "numbers"
+  DOCUMENT ||--o{ DOCUMENT_ITEM : ""
+  DOCUMENT |o--o| DOCUMENT : "storno of"
+  DOCUMENT ||--|| EET_SUBMISSION : ""
+  EET_SUBMISSION ||--o{ EET_TRANSACTION : "attempts"
+  ACCOUNTING_EXPORT }o--o{ DOCUMENT : "contains"
+  COMPANY ||--o{ FEATURE_TOGGLE : ""
+  COMPANY ||--o{ DOCUMENT_TEMPLATE : ""
 ```
 
-Supervise and restart long-lived processes on release. Alternatively run `php artisan schedule:run` from cron every minute (not in addition to `schedule:work`). Queue order matters: a busy `eet` queue can delay lower priorities. `SendEetSubmissionJob` uses `eet`; `SendDocumentEmailJob` uses `mail`. No current export action queues a job: `exports` is listened to for compatibility, not evidence of async exports.
+| Table | Holds |
+|---|---|
+| `users` | Account; default company, temporary password and its expiry, `can_create_companies`. |
+| `companies`, `company_user` | Company and membership with role `admin` or `user`. |
+| `eet_units`, `eet_devices`, `eet_certificates` | Evidence unit, register device, encrypted certificate and password. |
+| `document_series`, `documents`, `document_items` | Numbering series and the immutable document snapshot. Issue key and number are unique per company; an original has at most one storno. |
+| `document_templates` | Stored inputs for a new document, shared within the company. |
+| `eet_submissions` | One row per document (even `not_applicable`); also the queue with attempt count, state, deadline and POK. |
+| `eet_transactions` | One immutable row per message sent. |
+| `feature_toggles` | Per-company EET sending switch. |
+| `accounting_exports`, `accounting_export_documents` | Export files and which documents have gone to which program. |
+| `audit_logs` | Application events. |
+| `jobs`, `failed_jobs`, `sessions`, `cache`, `cache_locks` | Laravel state. A fiscal `failed` is **not** a failed job. |
 
-| Command (`routes/console.php`) | Cadence | Effect |
+Migrations define uniqueness and the whole-crown, equal-total rule on the amount due (SQLite triggers, MariaDB CHECK). Altering `documents` on SQLite drops the triggers, so they must be recreated. `vat_rates`, `pdf_template_versions` and `company_assets` have no administration UI; rates and template are chosen in code.
+
+## Roles and permissions
+
+A role applies **to one company**. Policies enforce it, not hidden menu items; `PermissionMatrixTest` requires every route to be classified.
+
+| Action | Administrator (`admin`) | User (`user`) |
 |---|---|---|
-| `eet:requeue` | Every minute | Restores `sending` older than one minute to `pending_retry`; queues due pending IDs. Service checks state and deadline under a DB row lock. |
-| `ops:watchdog` | Every 5 min | DB probe; counts failed submissions, pending with <12 h left and QR waiting >1 day. Nonzero exit for failures/near deadlines; the QR count alone does not fail the check. |
-| `eet:canary` | Every 15 min | Sends a signed verification-mode `CANARY` for an eligible certificate/device. Not a receipt; command does not evaluate the returned result as acceptance. |
-| `eet:warn` | Hourly | Logs pending deadlines <12 h and active certificates expiring within 60 days. Not a customer email. |
+| Issue, print, e-mail, show QR, confirm payment, search documents | yes | yes |
+| Enter a sale after the fact | yes | no |
+| Templates: create, use, edit, delete | yes | yes |
+| Switch company, set the default | yes | yes |
+| Storno | yes | no |
+| Company settings, series, devices, certificates | yes | no |
+| Users and invitations | yes | no |
+| EET queue, switch and audit; manual sending | yes | no |
+| Accounting export, event log | yes | no |
+| Archive or delete a company | yes | no |
 
-**Cutover from the historical Redis/Horizon installation:** back up MariaDB, keys and private files, and verify a restore away from production. Quiesce writes and old schedule producers; inventory pending, reserved/in-flight, delayed **and failed** jobs in every old queue. Let in-flight jobs finish; reconcile future/delayed and failed work against submission/attempt records and actual mail deliveries. Record what should be retried and where; never blindly replay confirmed sales or mail. Only then stop old workers, migrate/verify state tables, change drivers in **all** processes, refresh cached configuration, and start database workers plus scheduler. Old sessions do not transfer: require re-login; expect cold cache/rate limits. Check queue consumption, failed jobs, deadlines and private file access before reopening traffic. Keep old data and rollback backups until reconciled; **do not delete volumes or use `docker compose down -v`**. Do not run both schedulers. No Redis or Horizon in the target.
+A company always keeps at least one administrator. Two-factor sign-in exists only with `TWO_FACTOR_ENABLED=true`; with `TWO_FACTOR_REQUIRED=true` administrators of any company and accounts without a membership must enrol.
 
-Use `php artisan migrate:status`, `php artisan schedule:list`, `php artisan queue:failed` and the watchdog to check a deployment. `/up` is a framework health response, not an end-to-end EET or queue probe. Back up private PDFs/exports separately: inspect `scripts/backup.sh` and `scripts/restore.sh`; a SQL dump alone does not restore files or `APP_KEY`.
+## EET
+
+| Class | Responsibility |
+|---|---|
+| `Eet2SubmissionService` | Row lock, signing, transaction record, outcome, retries. |
+| `EetMessageBuilder`, `EetSigner` | XML per XSD 4.1 and the WS-Security signature of the Body (RSA-SHA256). |
+| `HttpEetTransport` / `FakeEetTransport` | The call; a stand-in in tests. |
+| `EetResponseReader`, `EetResponseVerifier` | Parsing the answer and verifying a signed confirmation. |
+| `SigningCertificate` | The register's certificate, or another valid one of the company once expired. |
+| `EetSendingSwitch` | The sending switch. |
+| `CertificateExpiry` | Warning based on the newest usable certificate (60 days ahead). |
+| `SendEetSubmissionJob` | Sending from the `eet` queue. |
+
+`eet_submissions` states: `awaiting_trigger` (waiting for payment confirmation), `pending_retry`, `sending`, `sent`, `failed` (no automatic retry), `not_applicable`, `voided`. Transitions, retries and the deadline are in the [process flows](process-flows.md).
+
+## Audit
+
+| Record | Contents | Where |
+|---|---|---|
+| `eet_transactions` | The whole exchange of one message: request, response and server times, user and origin, register, certificate, UUID, attempt number, **sent and received XML**, HTTP status, result, signature, POK, error code and message, warnings, `X-Global-Transaction-Id`. | **Audit EET** (`/eet/transactions`) |
+| `audit_logs` | Events (user management, company and settings changes, ARES, QR, stornos, exports, EET outcomes, the switch) with metadata, IP and user agent. **Sign-ins and sign-outs are not recorded.** | **Protokol událostí** (`/audit`) |
+
+The transaction row is written **before** sending, completed once, and the model then refuses to change or delete it (direct database access is not prevented). It holds no private key or password. Rows carried over from the older version have no XML. There is no retention purge. `AuditLog::record` strips selected sensitive keys at the top level only; secrets and natural persons' tax IDs do not belong in logs.
+
+## Accounting export
+
+`CreateAccountingExportAction` takes documents not yet exported to the chosen program, builds the XML (`app/Domain/Accounting`), validates it against the vendor XSD and only then stores and marks. Update the XSDs in `resources/schemas` with the program version, and the reference files in `tests/Fixtures/exports`.
+
+## Background work
+
+`SendEetSubmissionJob` uses the `eet` queue, `SendDocumentEmailJob` and invitations use `mail`. Exports run in the request. Scheduled commands (`routes/console.php`): `eet:requeue`, `eet:canary`, `eet:warn`, `ops:watchdog`; cadence and operation are in [deployment](deployment.md#worker-scheduler-and-monitoring).
 
 ## Verification
 
@@ -80,10 +153,16 @@ php artisan test
 composer audit
 ```
 
-`composer test` also runs the Laravel suite. Focused examples: `php artisan test --filter=DocumentFlowTest` or `php artisan test --filter=AresLookupTest`. Unit tests exercise VAT, locally generated signatures and PKCS#12 handling; feature tests cover tenant access, owner 2FA, companies/settings/templates, EET transitions, PDF storage, XML and CSP. See [frontend checks](frontend.md#verification) for the UI.
+Frontend checks are in [frontend](frontend.md#verification). `tests/bootstrap.php` creates a temporary `APP_KEY`; `phpunit.xml` uses in-memory SQLite, the stand-in EET and array mail.
 
-| What the checks prove | Boundary |
+| Suite | What it covers |
 |---|---|
-| Ordinary PHPUnit runs | `tests/bootstrap.php` generates an ephemeral `APP_KEY` for the process; no local `.env` or production key is needed. `phpunit.xml` defaults to SQLite in memory, array sessions/cache/mail and synchronous jobs. |
-| Database-backed regressions | `AresLookupTest` selects the database cache and fakes ARES errors to test the circuit opening and expiring. `DocumentFlowTest` selects database session/cache/queue, confirms a contact payment via HTTP, checks the session and `jobs` row, then runs the **actual** `queue:work database --once` consumer on the configured queue list. It observes one fake EET send, `sent`, an empty queue and no failed jobs. |
-| Deployment evidence | Migrations, ARES database cache and the queued QR-payment path were also checked on disposable MariaDB 11.8. This is not a concurrency/load test or proof of production delivery. Live ARES/SMTP, real authority acceptance/response authenticity, printing and Money S3 import need separate authorized checks. |
+| `DocumentFlowTest`, `DocumentTemplateTest` | Issue, idempotency, QR and confirmation, storno, the real database worker, templates. |
+| `EetSendingTest`, `EetAccessTest`, `EetResponseReaderTest` | Signature verification (including a recorded playground reply), states and retries, deadline, switch, audit, access. |
+| `PermissionMatrixTest`, `InvitationTest`, `SignIn*Test`, `CompanySelectionTest` | Roles, invitations, sign-in switches, company selection. |
+| `DocumentInputTest`, `DocumentHistoryTest`, `LateEntryTest` | Invalid input, document search, late entry. |
+| `CertificateManagementTest` | Blocking, deletion and the expiry warning. |
+| `AccountingExportTest`, `AccountingExporterTest` | Export rules and conformance with the vendor schemas. |
+| `AresLookupTest`, `PdfArchiveTest`, `ContentSecurityPolicyTest` and others | ARES, PDF with QR, headers, VAT, signatures. |
+
+**Not verified:** production acceptance and the signature of a production reply, delivery through real SMTP, import into Money S3 and Pohoda, printing. Migrations and simultaneous sales were tried on a local MariaDB 13.1 on 28 December 2026; the deployment uses 11.8. Tests and CI run on SQLite only.

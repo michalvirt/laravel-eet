@@ -20,8 +20,48 @@ class DocumentTemplateController extends Controller
     {
         $this->authorize('create', Document::class);
         $companyId = app(CompanyContext::class)->id();
+        $template = DocumentTemplate::query()->create([
+            'company_id' => $companyId,
+            ...$this->attributes($request),
+        ]);
+        AuditLog::record('document_template.created', $template, [
+            'name' => $template->name,
+        ], $companyId, $request->user()->id);
+
+        return back()->with('success', 'Šablona '.$template->name.' je uložená.');
+    }
+
+    public function update(Request $request, DocumentTemplate $template): RedirectResponse
+    {
+        $this->authorize('update', $template);
+        $template->update($this->attributes($request, $template));
+        AuditLog::record('document_template.updated', $template, [
+            'name' => $template->name,
+        ], $template->company_id, $request->user()->id);
+
+        return back()->with('success', 'Šablona '.$template->name.' je upravená.');
+    }
+
+    public function destroy(Request $request, DocumentTemplate $template): RedirectResponse
+    {
+        $this->authorize('delete', $template);
+        $name = $template->name;
+        $template->delete();
+        AuditLog::record('document_template.deleted', null, [
+            'name' => $name,
+        ], app(CompanyContext::class)->id(), $request->user()->id);
+
+        return back()->with('success', 'Šablona '.$name.' je smazaná.');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function attributes(Request $request, ?DocumentTemplate $template = null): array
+    {
+        $companyId = app(CompanyContext::class)->id();
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:80', Rule::unique('document_templates', 'name')->where('company_id', $companyId)],
+            'name' => ['required', 'string', 'max:80', Rule::unique('document_templates', 'name')->where('company_id', $companyId)->ignore($template)],
             'payment_method' => ['required', Rule::in(PaymentMethod::cases())],
             'is_contact_payment' => ['boolean'],
             'eet_device_id' => ['nullable', 'uuid', Rule::exists('eet_devices', 'id')->where('company_id', $companyId)],
@@ -33,8 +73,7 @@ class DocumentTemplateController extends Controller
             'name.unique' => 'Šablona s tímto názvem už ve firmě je.',
         ]);
 
-        $template = DocumentTemplate::query()->create([
-            'company_id' => $companyId,
+        return [
             'name' => $data['name'],
             'payment_method' => $data['payment_method'],
             'is_contact_payment' => (bool) ($data['is_contact_payment'] ?? false),
@@ -49,23 +88,6 @@ class DocumentTemplateController extends Controller
                 'unit_price' => (string) $line['unit_price'],
                 'vat_rate' => (string) $line['vat_rate'],
             ])->all(),
-        ]);
-        AuditLog::record('document_template.created', $template, [
-            'name' => $template->name,
-        ], $companyId, $request->user()->id);
-
-        return back()->with('success', 'Šablona '.$template->name.' je uložená.');
-    }
-
-    public function destroy(Request $request, DocumentTemplate $template): RedirectResponse
-    {
-        $this->authorize('delete', $template);
-        $name = $template->name;
-        $template->delete();
-        AuditLog::record('document_template.deleted', null, [
-            'name' => $name,
-        ], app(CompanyContext::class)->id(), $request->user()->id);
-
-        return back()->with('success', 'Šablona '.$name.' je smazaná.');
+        ];
     }
 }

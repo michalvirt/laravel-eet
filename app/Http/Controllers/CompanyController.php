@@ -6,11 +6,14 @@ namespace App\Http\Controllers;
 
 use App\Domain\Ares\AresClient;
 use App\Domain\Eet\EetFields;
+use App\Domain\Identity\CompanyRole;
 use App\Domain\Identity\Ico;
 use App\Domain\Identity\LegalForm;
 use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\CompanyUser;
+use App\Models\EetSubmission;
+use App\Models\User;
 use App\Support\CompanyContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -44,11 +47,12 @@ class CompanyController extends Controller
                     'id' => $membership->company_id,
                     'name' => $membership->company->name,
                     'ico' => $membership->company->ico,
-                    'role' => $membership->role,
-                    'archived' => $membership->company->archived_at !== null,
+                    'role' => $membership->role->value,
+                    'archived' => $membership->company->isArchived(),
                     'document_count' => (int) ($counts[$membership->company_id] ?? 0),
                     'current' => $membership->company_id === $active,
                 ])->values(),
+            'can_create' => $request->user()->can('create', Company::class),
         ]);
     }
 
@@ -115,10 +119,11 @@ class CompanyController extends Controller
         CompanyUser::query()->create([
             'company_id' => $company->id,
             'user_id' => $request->user()->id,
-            'role' => 'owner',
+            'role' => CompanyRole::Admin,
         ]);
         AuditLog::record('company.created', $company, ['source' => $company->ares_source], $company->id, $request->user()->id);
         $request->session()->put('active_company_id', $company->id);
+        $request->session()->forget('company_choice_pending');
         $request->session()->regenerate();
 
         return redirect()->route('documents.index')->with('success', 'Firma byla založena.');
@@ -142,25 +147,49 @@ class CompanyController extends Controller
     public function switch(Request $request, Company $company): RedirectResponse
     {
         $this->authorize('view', $company);
+        if ($company->isArchived()) {
+            return back()->withErrors([
+                'company' => 'Na archivovanou firmu se nelze přepnout.',
+            ]);
+        }
+
+        // Stay on the issue screen when switching while writing a document.
+        $data = $request->validate(['then' => ['nullable', Rule::in(['create', 'list'])]]);
+
         $request->session()->put('active_company_id', $company->id);
-        $request->session()->forget('active_device_id');
+        $request->session()->forget(['active_device_id', 'company_choice_pending']);
         $request->session()->regenerate();
         AuditLog::record('company.switched', $company, [], $company->id, $request->user()->id);
 
-        return redirect()->route('documents.index')->with('success', 'Aktivní firma je '.$company->name.'.');
+        return redirect()->route(($data['then'] ?? null) === 'create' ? 'documents.create' : 'documents.index')
+            ->with('success', 'Aktivní firma je '.$company->name.'.');
     }
 
     public function archive(Request $request, Company $company): RedirectResponse
     {
         $this->authorize('delete', $company);
-        if ($company->archived_at !== null) {
+        if ($company->isArchived()) {
+            $this->leaveArchivedCompany($request, $company);
+
             return back()->with('success', 'Firma už je archivovaná.');
         }
 
-        $company->forceFill(['archived_at' => now()])->save();
-        AuditLog::record('company.archived', $company, [], $company->id, $request->user()->id);
+        $unsent = EetSubmission::query()->withoutGlobalScope('company')
+            ->where('company_id', $company->id)
+            ->whereIn('status', ['awaiting_trigger', 'pending_retry', 'sending', 'failed'])
+            ->count();
+        if ($unsent > 0) {
+            return back()->withErrors([
+                'company' => 'Firmu nelze archivovat: neodeslané nebo nepotvrzené tržby: '.$unsent.'. Nejdřív je odešlete nebo stornujte.',
+            ]);
+        }
 
-        return back()->with('success', 'Firma je archivovaná. Doklady zůstávají uložené.');
+        $company->forceFill(['archived_at' => now()])->save();
+        User::query()->where('default_company_id', $company->id)->update(['default_company_id' => null]);
+        AuditLog::record('company.archived', $company, [], $company->id, $request->user()->id);
+        $this->leaveArchivedCompany($request, $company);
+
+        return back()->with('success', 'Firma je archivovaná. Nelze se na ni přepnout ani v ní nic měnit. Doklady zůstávají uložené.');
     }
 
     public function destroy(Request $request, Company $company): RedirectResponse
@@ -192,7 +221,7 @@ class CompanyController extends Controller
         $this->authorize('update', $company);
 
         return Inertia::render('Settings/Company', [
-            'company' => $this->companyForm($company),
+            'profile' => $this->companyForm($company),
         ]);
     }
 
@@ -257,6 +286,13 @@ class CompanyController extends Controller
         return back()->with('success', 'Údaje firmy jsou uložené.');
     }
 
+    private function leaveArchivedCompany(Request $request, Company $company): void
+    {
+        if ($request->session()->get('active_company_id') === $company->id) {
+            $request->session()->forget(['active_company_id', 'active_device_id', 'active_role']);
+        }
+    }
+
     private function deleteEmptyCompany(Company $company): void
     {
         DB::transaction(function () use ($company): void {
@@ -267,7 +303,7 @@ class CompanyController extends Controller
             DB::table('eet_certificates')->where('company_id', $id)->delete();
             DB::table('eet_units')->where('company_id', $id)->delete();
             DB::table('company_assets')->where('company_id', $id)->delete();
-            DB::table('money_s3_exports')->where('company_id', $id)->delete();
+            DB::table('accounting_exports')->where('company_id', $id)->delete();
             DB::table('audit_logs')->where('company_id', $id)->update(['company_id' => null]);
             DB::table('company_user')->where('company_id', $id)->delete();
             DB::table('companies')->where('id', $id)->delete();

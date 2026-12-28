@@ -29,8 +29,6 @@ class Document extends Model
         'qr_last_presented_at',
         'pdf_path',
         'pdf_first_hash',
-        'exported_at',
-        'money_s3_export_id',
         'customer_email',
         'updated_at',
     ];
@@ -66,7 +64,6 @@ class Document extends Model
             'issued_at' => 'datetime',
             'duzp' => 'date',
             'is_late_entry' => 'boolean',
-            'exported_at' => 'datetime',
         ];
     }
 
